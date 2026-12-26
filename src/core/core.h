@@ -127,7 +127,8 @@ void waiting_draw(struct canvas *c, const struct settings *s, const struct situa
 #define FIND_PORT 5353              // and the address 224.0.0.251; asked from any other port, the answers come straight back to us
 struct found { char name[64]; uint8_t address[4]; int port; };                                     // name: UTF-8 as announced
 struct finder;                      // collects what comes in, in any order and in several packets
-struct finder *find_new(const char *host);                 // host: "NAME.local" or NULL for VNC servers
+// host: "NAME.local" or NULL for VNC servers. name: the one of them that has to get in, however many there are; or NULL
+struct finder *find_new(const char *host, const char *name);
 void find_free(struct finder *f);
 // What to send now: it asks for what is still missing. Never more than 272 bytes; 0: there is nothing to ask
 size_t find_question(const struct finder *f, uint8_t *packet, size_t size);

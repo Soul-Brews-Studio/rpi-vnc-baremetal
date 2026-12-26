@@ -42,10 +42,10 @@ void net_sleep(void)
 
 // ---- names
 
-static int find(const char *host, struct found *list, int max)                         // asks everybody on this network (mDNS)
+static int find(const char *host, const char *server, struct found *list, int max)     // asks everybody on this network (mDNS)
 {
     static const u8 everybody[] = { 224, 0, 0, 251 };
-    struct finder *f = find_new(host);
+    struct finder *f = find_new(host, server);
     uint8_t *packet = new uint8_t[1600];
     CSocket socket(net, IPPROTO_UDP);
     int count = 0;
@@ -73,7 +73,7 @@ static int find(const char *host, struct found *list, int max)                  
     return count;
 }
 
-int net_servers(struct found *list, int max) { return find(NULL, list, max); }
+int net_servers(const char *name, struct found *list, int max) { return find(NULL, name, list, max); }
 
 bool net_lookup(const char *host, uint8_t address[4])
 {
@@ -88,7 +88,7 @@ bool net_lookup(const char *host, uint8_t address[4])
     char name[140];                                            // "mac" is no name of the internet, but there may be a mac.local
     text(name, sizeof name, local ? "%s" : "%s.local", host);
     struct found f;
-    if (!find(name, &f, 1)) return false;
+    if (!find(name, NULL, &f, 1)) return false;
     memcpy(address, f.address, 4);
     return true;
 }
