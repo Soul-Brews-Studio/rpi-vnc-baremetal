@@ -1,0 +1,60 @@
+"""hostileserver.py hostile | flood | flap: a VNC server that means harm, or has a fault.
+hostile: in turn, one connection each: a screen of 0x0; one of 65535x65535; a picture that lies outside of its screen; one in an encoding
+         that the viewer never asked for (TRLE); one that is made of zeros only and unpacks to far more than it says; one that never ends.
+flood:   it sends small pictures as fast as it can, and never reads what the viewer says, so that all of it has to wait somewhere.
+flap:    it hangs up after every first picture."""
+import itertools, socket, struct, sys, threading, time, zlib
+
+rectangle = lambda x, y, w, h, encoding: struct.pack(">HHHHi", x, y, w, h, encoding)
+update = lambda *rectangles: struct.pack(">BxH", 0, len(rectangles)) + b"".join(rectangles)
+zeros = zlib.compress(bytes(50_000_000), 9)                     # 50 MB in 50 KB
+turns = itertools.count()
+HARM = [
+    ((0, 0), b""),
+    ((65535, 65535), b""),
+    ((64, 64), update(rectangle(60, 60, 64, 64, 0) + bytes(64 * 64 * 4))),
+    ((64, 64), update(rectangle(0, 0, 64, 64, 15) + b"\x80" + b"\xff" * 5000)),
+    ((64, 64), update(rectangle(0, 0, 64, 64, 16) + struct.pack(">I", len(zeros)) + zeros)),
+    ((64, 64), update(rectangle(0, 0, 64, 64, 16) + struct.pack(">I", 0xffffffff) + zlib.compress(b"\x80" * 100000))),
+]
+
+
+def serve(s, turn):
+    kind = sys.argv[1]
+    (w, h), harm = HARM[turn % len(HARM)] if kind == "hostile" else ((640, 360), b"")
+    f = s.makefile("rb")
+    s.sendall(b"RFB 003.008\n")
+    f.read(12)
+    s.sendall(b"\1\1")
+    f.read(1)
+    s.sendall(b"\0\0\0\0")
+    f.read(1)
+    s.sendall(struct.pack(">HHBBBBHHHBBBxxxI", w, h, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0, 14) + b"Hostile server")
+    if kind != "hostile":
+        s.sendall(update(rectangle(0, 0, w, h, 0) + b"\x00\x80\xff\x00" * (w * h)))
+        if kind == "flap":
+            return time.sleep(0.2)
+        small = update(rectangle(0, 0, 1, 1, 0) + b"\x00\x80\xff\x00") * 2000
+        while True:
+            s.sendall(small)
+    while message := f.read(1):
+        if message[0] == 2:
+            f.read(4 * struct.unpack(">xH", f.read(3))[0])
+        elif message[0] == 3:
+            f.read(9)
+            s.sendall(harm)
+        else:
+            f.read({0: 19, 4: 7, 5: 5}[message[0]])
+
+
+def quietly(s, turn):
+    try:
+        serve(s, turn)
+    except OSError:
+        pass
+    s.close()
+
+
+listen = socket.create_server(("10.0.2.2", 5900))
+while True:
+    threading.Thread(target=quietly, args=(listen.accept()[0], next(turns)), daemon=True).start()

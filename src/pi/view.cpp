@@ -18,10 +18,11 @@ static struct network network;                                 // as it was a mo
 static struct rfb vnc;                                         // vnc.ready: connected
 static struct scale scale;
 static uint32_t *picture;                                      // the server's screen as it sent it
-static char server[160], reason[200];                          // whom we show, and why we do not
+static char server[160], reason[200], own[16];                 // whom we show, why we do not, and our address when we connected
 static const char *stop;                                       // why the connection has to end
-static uint32_t since, heard, asked, retry, resized;           // times: the wait or the connection began; the server's last sign of life ...
-static bool drawn, complete, stats;                            // ... our question for one; the next try; its screen got the size it has
+static char told[400];                                         // what the waiting screen said last
+static uint32_t began, since, heard, asked, retry, resized;    // times: this program began, and the wait or the connection; the server's
+static bool drawn, complete, stats;                            // ... last sign of life, our question for one; the next try; its new size
 static int64_t missing;                                        // pixels that a picture still lacks before it is complete
 static uint32_t rested;                                        // us that nobody had anything to do
 
@@ -35,14 +36,18 @@ static bool after(uint32_t t) { return (int32_t)(now() - t) >= 0; }
 #define COLUMNS 22
 static char load[3][COLUMNS + 1];
 
+static unsigned memory_used(void)                              // in KB
+{
+    CMemorySystem *m = CMemorySystem::Get();
+    return (m->GetMemSize() - m->GetHeapFreeSpace(HEAP_LOW) - m->GetHeapFreeSpace(HEAP_HIGH)) >> 10;
+}
+
 static void measure(void)
 {
     static uint32_t then, old_rested;
     static uint64_t old_bytes;
     uint32_t ms = now() - then, rest = (rested - old_rested) / 1000, rate = ms ? (net_bytes() - old_bytes) / ms : 0;      // KB/s
-    CMemorySystem *memory = CMemorySystem::Get();
-    unsigned all = memory->GetMemSize() >> 20;
-    unsigned used = all - ((memory->GetHeapFreeSpace(HEAP_LOW) + memory->GetHeapFreeSpace(HEAP_HIGH)) >> 20);
+    unsigned all = CMemorySystem::Get()->GetMemSize() >> 20, used = memory_used() >> 10;
     text(load[0], sizeof *load, "CPU %3u%%  %u C", ms > rest ? 100 - rest * 100 / ms : 0, CCPUThrottle::Get()->GetTemperature());
     text(load[1], sizeof *load, "RAM %3u%%  %u/%u MB", used * 100 / all, used, all);
     text(load[2], sizeof *load, "NET %3u.%02u MB/s", rate / 1000, rate / 10 % 100);
@@ -59,7 +64,9 @@ static struct rect panel(void)
 
 static void show(struct rect r)                                // the panel is in it before anybody sees it: no blinking
 {
-    if (stats) panel();
+    static struct rect p;                                      // where the panel is, once it was there
+    bool behind = !p.w || (r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+    if (stats && behind) p = panel();
     screen_show(r);
 }
 
@@ -72,11 +79,14 @@ static void show_all(void)
 
 static void waiting(void)
 {
-    struct situation s = { network.port, network.cable, "", "", "", vnc.ready, (now() - since) / 1000 };
+    char said[sizeof told];
+    bool cable = network.cable || now() - began < 5000;        // the port needs some seconds to see that there is one
+    struct situation s = { network.port, cable, "", "", "", vnc.ready, (now() - since) / 1000 };
     text(s.address, sizeof s.address, "%s", network.address);
     text(s.server, sizeof s.server, "%s", server);
     text(s.reason, sizeof s.reason, "%s", reason);
-    waiting_draw(&screen, &conf, &s);
+    waiting_draw(&screen, &conf, &s, said, sizeof said);
+    if (strcmp(said, told)) say("on the screen: %s", strcpy(told, said));              // once
     show((struct rect){ 0, 0, screen.w, screen.h });
 }
 
@@ -97,7 +107,13 @@ static bool go_on(void)                                        // before each wa
 }
 
 static bool host_read(void *, void *to, size_t n) { return net_read(to, n, go_on); }
-static bool host_write(void *, const void *from, size_t n) { return net_write(from, n); }
+
+static bool host_write(void *, const void *from, size_t n)
+{
+    const char *why = net_write(from, n);
+    if (why && !stop) stop = why;
+    return !why;
+}
 
 static void host_random(void *, void *to, size_t n)
 {
@@ -126,6 +142,7 @@ static void host_updated(void *)
 {
     if (complete || (missing > 0 && !after(resized + 5000))) return;
     complete = drawn = true;
+    *told = 0;
     show_all();
     say("PICTURE on the screen: %s, \"%s\", %dx%d shown as %dx%d", server, vnc.name, vnc.w, vnc.h, scale.dw, scale.dh);
 }
@@ -153,7 +170,8 @@ static bool choose(uint8_t address[4], int *port)              // vnc.txt names 
     }
     *server = 0;
     if (count) text(reason, sizeof reason, "There is \"%s\", but not \"%s\"", f[0].name, name);
-    else text(reason, sizeof reason, "No VNC server has announced itself on this network yet");
+    else text(reason, sizeof reason, "No VNC server has announced itself on this network yet. Not every one does that: "
+                                     "then write its address into vnc.txt");
     return false;
 }
 
@@ -184,6 +202,7 @@ static void stay_connected(void)                               // until it is ov
 {
     *reason = 0;
     since = now();
+    text(own, sizeof own, "%s", network.address);
     say("connected to %s, \"%s\"%s", server, vnc.name, conf.view_only ? ", view only" : "");
     while (rfb_message(&vnc)) { }
     const char *why = stop ? stop : *vnc.error ? vnc.error : "the server closed the connection";
@@ -196,6 +215,16 @@ static void stay_connected(void)                               // until it is ov
     retry = since + 1000;
 }
 
+static void look(void)                                         // at the network port, and says what has changed
+{
+    static struct network old = { false, false, "?" };
+    network = net_state();
+    if (network.cable != old.cable || strcmp(network.address, old.address))
+        say("network: %s, cable %s, address %s", network.port ? "Ethernet" : "no Ethernet port", network.cable ? "in" : "out",
+            *network.address ? network.address : "none");
+    old = network;
+}
+
 class Connection : public CTask
 {
 public:
@@ -203,6 +232,7 @@ public:
     void Run(void) override
     {
         for (;; let_others(20)) {
+            look();
             if (*conf.error || !network.cable || !*network.address || !after(retry)) continue;
             char before[sizeof reason];
             text(before, sizeof before, "%s", reason);
@@ -231,7 +261,10 @@ static void send_pointer(void *, int x, int y, int buttons)
 static void turn_stats(void *)
 {
     stats = !stats;
-    if (stats) measure();
+    if (stats) {
+        measure();
+        say("%s, %s, %s; %u KB used", load[0], load[1], load[2], memory_used());
+    }
     if (drawn && complete) show_all();
     else if (!drawn) waiting();
 }
@@ -240,18 +273,13 @@ static void turn_stats(void *)
 
 static void every_second(void)
 {
-    static struct network old = { false, false, "?" };
     static int offline;
     static CBcmWatchdog watchdog;
     watchdog.Start(15);                                        // if this program ever hangs, the Pi starts again
     CCPUThrottle::Get()->SetOnTemperature();
-    network = net_state();
-    if (network.cable != old.cable || strcmp(network.address, old.address))
-        say("network: %s, cable %s, address %s", network.port ? "Ethernet" : "no Ethernet port", network.cable ? "in" : "out",
-            *network.address ? network.address : "none");
-    old = network;
-    offline = network.cable && *network.address ? 0 : offline + 1;
-    if (vnc.ready && offline >= 3) stop = network.cable ? "this Pi lost its address" : "the network cable is out";
+    look();
+    offline = network.cable && !strcmp(network.address, own) ? 0 : offline + 1;
+    if (vnc.ready && offline >= 3) stop = network.cable ? "the address of this Pi has changed" : "the network cable is out";
     if (stats) measure();
     if (!drawn) waiting();
     else if (stats) screen_show(panel());
@@ -281,7 +309,7 @@ void view(const struct settings *s)
     }
     say("monitor: %dx%d", screen.w, screen.h);
     mouse_monitor(&mouse, screen.w, screen.h);
-    since = now();
+    since = began = now();
     net_start(s);
     usb_start(&keys);
     new Connection;

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# rpi-vnc-baremetal: from the sources to the image for an SD card. One command, no hand steps.
+#
+#   ./build            tools + circle + kernel + card (each step is skipped when its result is already there)
+#   ./build tools      the docker image with the compiler and QEMU in it; QEMU gets compiled, once
+#   ./build circle     Circle, the C++ library for programs without an operating system, with our corrections (patches/)
+#   ./build kernel     our program: .work/out/kernel8-rpi4.img
+#   ./build card       .work/out/rpi-vnc-baremetal.img
+#   ./build test [N]   the tests of src/core, on this computer, then its fuzzers for N seconds (20)
+#   ./build clean      forget the built program and image, keep the rest
+#
+# Everything lands in .work/ next to this script. Nothing is installed on the host; docker and git are the only needs.
+set -euo pipefail
+lab=$(cd "$(dirname "$0")" && pwd)
+work=${RPI_VNC_WORK:-$lab/.work}
+
+circle_url=https://github.com/rsta2/circle
+circle_commit=20bc3101116de089a9a6deb6d5d909725cbf26be         # 51.1.1
+circle_options="-r 4 -p /opt/arm/bin/aarch64-none-elf- --kernel-max-size 8 -d NO_CALIBRATE_DELAY -d NO_BUSY_WAIT"
+
+# What a thing is made of decides its name, so a change of any of it makes a new one
+name() { sha256sum | cut -c1-12; }
+tools_tag=rpi-vnc-baremetal-tools:$(cat "$lab"/tools/{Dockerfile,qemu.patch} | name)
+circle=circle-$({ echo "$circle_commit $circle_options"; cat "$lab"/patches/*.patch; } | name)
+
+tools() {
+  docker image inspect "$tools_tag" > /dev/null 2>&1 || docker build -t "$tools_tag" "$lab/tools"
+  echo "$tools_tag" > "$work/tools-tag"
+}
+
+# Runs a command in the tool box, as the calling user, with the lab at /lab and .work at /work.
+in_tools() {
+  [ "$(cat "$work/tools-tag" 2> /dev/null)" = "$tools_tag" ] || tools
+  docker run --rm -i --user "$(id -u):$(id -g)" --memory 4g --cpus "$(($(nproc) < 8 ? $(nproc) : 8))" \
+    -v "$lab:/lab:ro" -v "$work:/work" -e CIRCLE="/work/$circle" "$tools_tag" "$@"
+}
+
+circle() {
+  [ ! -f "$work/$circle/ready" ] || return 0
+  if [ ! -d "$work/$circle/.git" ]; then
+    git init -q "$work/$circle"
+    git -C "$work/$circle" fetch -q --depth 1 "$circle_url" "$circle_commit"
+    git -C "$work/$circle" checkout -q "$circle_commit"
+    git -C "$work/$circle" apply "$lab"/patches/*.patch
+  fi
+  # shellcheck disable=SC2086
+  in_tools bash -c 'cd "$CIRCLE" && ./configure "$@" > /dev/null && ./makeall --nosample -j8 > make.log 2>&1 || { tail -30 make.log; exit 1; }' - $circle_options
+  touch "$work/$circle/ready"
+}
+
+kernel() {
+  circle
+  mkdir -p "$work/kernel" "$work/out"
+  in_tools bash -c 'cd /work/kernel && make -s -j8 -f /lab/src/pi/Makefile LAB=/lab CIRCLEHOME="$CIRCLE" ZLIB=/opt/zlib | grep -v "^  [A-Z]" || [ "${PIPESTATUS[0]}" = 0 ]'
+  cmp -s "$work/kernel/kernel8-rpi4.img" "$work/out/kernel8-rpi4.img" || cp "$work/kernel/kernel8-rpi4.img" "$work/out/"
+}
+
+# A Pi that runs keeps the card it was started with
+card() { in_tools /lab/tools/make-card.sh; }
+
+mkdir -p "$work"
+case "${1:-all}" in
+  tools) tools ;;
+  circle) circle ;;
+  kernel) kernel ;;
+  card) card ;;
+  test) shift; in_tools /lab/test/all.sh "$@" ;;
+  shell) shift; in_tools "${@:-bash}" ;;
+  clean)
+    for d in "$work/kernel" "$work/out"; do
+      [ ! -d "$d" ] || rm -r "$d"
+    done ;;
+  all) tools; kernel; card ;;
+  *) sed -n '2,13p' "$0"; exit 2 ;;
+esac

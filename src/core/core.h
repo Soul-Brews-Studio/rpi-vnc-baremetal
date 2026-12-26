@@ -24,7 +24,8 @@ int text_list(char *to, size_t size, const char *fmt, va_list a) __attribute__((
 // ---- settings.c: vnc.txt from the SD card. The same file works with the version of this project that runs on Linux.
 
 struct settings {
-    char server[128];               // name or address; "find" looks for one on the network, "find NAME" for that one
+    char server[128];               // name or address; "find" looks for one on the network, "find NAME" for that one: always written like
+                                    // this here, however it was typed
     int port;
     bool view_only, stats;
     char user[64], password[64];
@@ -87,7 +88,7 @@ bool zrle_draw(struct zrle *z, const struct rfb_host *host, uint32_t *px, int w,
 
 // ---- scale.c: the remote picture in the size of the monitor
 
-struct axis { int src, dst, taps; int *first; uint16_t *weight; };
+struct axis { int src, dst, taps; int *first; uint8_t *weight; };
 struct scale { int sw, sh, dw, dh, left, top; struct axis x, y; uint32_t *row; };                  // left, top: of the picture on the monitor
 bool scale_init(struct scale *s, int sw, int sh, int monitor_w, int monitor_h);                    // false: no memory. *s starts as all 0
 void scale_free(struct scale *s);
@@ -102,6 +103,10 @@ void draw_message(struct canvas *c, const char *title, const char *const *lines,
 int draw_columns(const struct canvas *c);                  // how many characters fit into one line of it
 struct rect draw_panel(struct canvas *c, int columns, const char *const *lines, int count);        // top right; says where that is
 
+extern const int font_characters;                          // font.c, made by tools/make-font.py
+extern const uint16_t font_character[][2];                 // each character and the number of its shape, sorted by character
+extern const uint16_t font_shape[][32];                    // the rows of a shape; the leftmost pixel is the highest bit
+
 // ---- waiting.c: the screen while there is no picture
 
 struct situation {
@@ -112,7 +117,8 @@ struct situation {
     bool connected;                 // logged in, the first picture is on its way
     unsigned seconds;               // how long we have been waiting
 };
-void waiting_draw(struct canvas *c, const struct settings *s, const struct situation *now);
+// said: the same words in one line for the log, without this Pi's address and the time
+void waiting_draw(struct canvas *c, const struct settings *s, const struct situation *now, char *said, size_t size);
 
 // ---- find.c: names on the local network (mDNS, RFC 6762): VNC servers that announce themselves as "_rfb._tcp", and NAME.local
 

@@ -32,7 +32,7 @@ bool net_lookup(const char *host, uint8_t address[4]);                     // a 
 const char *net_connect(const uint8_t address[4], int port);               // NULL: connected; or why not, in words for the screen
 // Waits for n bytes. Before each wait, a quarter of a second at most, it asks "go_on". false: that said no, or the connection is over.
 bool net_read(void *to, size_t n, bool (*go_on)(void));
-bool net_write(const void *from, size_t n);
+const char *net_write(const void *from, size_t n);                         // NULL: on its way; or why not. It never waits
 void net_close(void);
 uint64_t net_bytes(void);                      // that net_read has seen since the start
 void net_sleep(void);                          // nobody has anything to do: until the next interrupt

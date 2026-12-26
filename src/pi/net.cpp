@@ -59,7 +59,7 @@ static int find(const char *host, struct found *list, int max)                  
         CIPAddress from;
         u16 port;
         int n = socket.ReceiveFrom(packet, 1600, 0, &from, &port);
-        if (n <= 0) continue;
+        if (n <= 0 || port != FIND_PORT) continue;             // nobody else may answer such questions
         find_answer(f, packet, n, from.Get());
         count = find_result(f, list, max);
     }
@@ -125,13 +125,14 @@ bool net_read(void *to, size_t n, bool (*go_on)(void))
     return true;
 }
 
-bool net_write(const void *from, size_t n)
+const char *net_write(const void *from, size_t n)
 {
-    if (!line) return false;
+    static const char closed[] = "the server closed the connection";
+    if (!line) return closed;
     writing++;                                                 // Send lets others work, and one of them may want to close the line
     int sent = line->Send(from, n, MSG_DONTWAIT);
     writing--;
-    return sent == (int)n;
+    return sent == (int)n ? NULL : sent == -NET_ERROR_WOULD_BLOCK ? "the server does not listen to us any more" : closed;
 }
 
 void net_close(void)

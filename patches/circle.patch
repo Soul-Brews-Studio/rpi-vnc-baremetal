@@ -228,7 +228,7 @@ index b10e7bee..5b5ac644 100644
  #define MAX_RTO			(120 * HZ)
  
 diff --git a/lib/net/tcpconnection.cpp b/lib/net/tcpconnection.cpp
-index aa934cb4..119e9fa9 100644
+index aa934cb4..47f9c678 100644
 --- a/lib/net/tcpconnection.cpp
 +++ b/lib/net/tcpconnection.cpp
 @@ -47,10 +47,9 @@
@@ -276,7 +276,20 @@ index aa934cb4..119e9fa9 100644
  	m_nIRS (0),
  	m_nSND_MSS (536),	// RFC 1122 section 4.2.2.6
  	m_nIW (4 * m_nSND_MSS),
-@@ -522,9 +524,23 @@ int CTCPConnection::Receive (CNetBuffer **ppNetBuffer, int nFlags)
+@@ -428,6 +430,12 @@ int CTCPConnection::Send (CNetBuffer *pNetBuffer, int nFlags)
+ 		break;
+ 	}
+ 	
++	if (   (nFlags & MSG_DONTWAIT)
++	    && m_TxQueue.GetBytesQueued () >= TCP_CONFIG_TX_THRESHOLD)
++	{
++		return -NET_ERROR_WOULD_BLOCK;		// the other side may never read
++	}
++
+ 	if (   !(nFlags & MSG_DONTWAIT)
+ 	    && m_TxQueue.GetBytesQueued () >= TCP_CONFIG_TX_THRESHOLD)
+ 	{
+@@ -522,9 +530,23 @@ int CTCPConnection::Receive (CNetBuffer **ppNetBuffer, int nFlags)
  	size_t nLength = (*ppNetBuffer)->GetLength ();
  	assert (nLength <= FRAME_BUFFER_SIZE);
  
@@ -300,7 +313,7 @@ index aa934cb4..119e9fa9 100644
  int CTCPConnection::SendTo (CNetBuffer *pNetBuffer, int nFlags,
  			    const CIPAddress &rForeignIP, u16 nForeignPort)
  {
-@@ -1431,16 +1447,10 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+@@ -1431,16 +1453,10 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  
  					m_nRCV_NXT = m_ReassemblyQueue.Dequeue (m_nRCV_NXT);
  
@@ -318,7 +331,7 @@ index aa934cb4..119e9fa9 100644
  				}
  			}
  			else
-@@ -1727,6 +1737,8 @@ boolean CTCPConnection::SendSegment (unsigned nFlags, u32 nSequenceNumber, u32 n
+@@ -1727,6 +1743,8 @@ boolean CTCPConnection::SendSegment (unsigned nFlags, u32 nSequenceNumber, u32 n
  	pHeader->nSequenceNumber 	= le2be32 (nSequenceNumber);
  	pHeader->nAcknowledgmentNumber	= nFlags & TCP_FLAG_ACK ? le2be32 (nAcknowledgmentNumber) : 0;
  	pHeader->nDataOffsetFlags	= (nDataOffset << TCP_DATA_OFFSET_SHIFT) | nFlags;
