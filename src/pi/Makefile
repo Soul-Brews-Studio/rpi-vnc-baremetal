@@ -1,6 +1,6 @@
 # Makes kernel8-rpi4.img in the current directory. Called by ../../build, which says where everything is: LAB, CIRCLEHOME, ZLIB
-CORE = auth draw find font hid keymaps keys mouse rfb scale settings text waiting zrle
-PI = main net screen usb view
+CORE = auth desk find hid keymaps keys mouse paint rfb scale settings shapes text waiting zrle
+PI = art main net screen usb view
 INFLATE = adler32 inffast inflate inftrees zutil
 
 OBJS = $(addsuffix .o, $(PI) $(CORE) $(INFLATE) $(EXTRA))
@@ -13,3 +13,10 @@ WARNINGS = -Wall -Wextra -Wno-unused-parameter
 
 include $(CIRCLEHOME)/Rules.mk
 -include $(DEPS)
+
+# The pictures: from JPEG to what src/core/paint.c reads
+ART = cable.art look.art connect.art
+art.o: EXTRAINCLUDE += -I .
+art.o: $(ART)
+%.art: $(LAB)/src/art/%.jpg $(LAB)/tools/make-art.py
+	python3 $(LAB)/tools/make-art.py $< $@

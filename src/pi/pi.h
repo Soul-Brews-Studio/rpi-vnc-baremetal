@@ -16,6 +16,10 @@ void let_others(unsigned ms = 0);                                          // wo
 
 [[noreturn]] void view(const struct settings *s);
 
+// ---- art.S: the pictures behind the window, made by tools/make-art.py
+
+extern "C" const uint8_t art_cable[], art_look[], art_connect[], art_end[];
+
 // ---- screen.cpp: the monitor
 
 extern struct canvas screen;                   // draw here: ordinary memory

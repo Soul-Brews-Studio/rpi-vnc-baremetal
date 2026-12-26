@@ -99,18 +99,26 @@ void scale_free(struct scale *s);
 struct rect scale_draw(struct scale *s, const uint32_t *src, uint32_t *px, int monitor_w, struct rect r);
 void scale_back(const struct scale *s, int x, int y, int *sx, int *sy);                            // a place on the monitor: which remote pixel?
 
-// ---- draw.c: text on the monitor
-
 struct canvas { uint32_t *px; int w, h; };                 // w * h pixels 0x00RRGGBB
-void draw_message(struct canvas *c, const char *title, const char *const *lines, int count);       // the whole canvas, text in the middle
-int draw_columns(const struct canvas *c);                  // how many characters fit into one line of it
-struct rect draw_panel(struct canvas *c, int columns, const char *const *lines, int count);        // top right; says where that is
 
-extern const int font_characters;                          // font.c, made by tools/make-font.py
-extern const uint16_t font_character[][2];                 // each character and the number of its shape, sorted by character
-extern const uint16_t font_shape[][32];                    // the rows of a shape; the leftmost pixel is the highest bit
+// ---- paint.c, shapes.c: smooth letters, icons, boxes and pictures in any size. alpha: 0 (nothing) to 256
 
-// ---- waiting.c: the screen while there is no picture
+struct shape { int at, advance; };                         // shapes.c, made by tools/make-shapes.py: where its points start; its width
+extern const struct shape shapes[];
+extern const int16_t shape_points[];
+extern const int shape_icons, letter_count[2];             // the first icon; how many characters each font has: regular, semibold
+extern const uint16_t letters[2][522][2];                  // each character and the number of its shape
+enum icon { ICON_CAT, ICON_PLUG, ICON_PIN, ICON_FIND, ICON_SCREEN, ICON_CHECK, ICON_CROSS };
+
+void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha);
+int paint_width(const char *t, size_t n, int size, bool bold);                                     // of its first n bytes, in pixels
+int paint_text(struct canvas *c, int x, int y, int size, bool bold, uint32_t color, const char *t);        // y: where letters stand; returns the end
+void paint_box(struct canvas *c, struct rect r, int radius, uint32_t top, uint32_t bottom, int alpha);
+void paint_shadow(struct canvas *c, struct rect r, int radius, int width, int alpha);
+void paint_glass(struct canvas *c, struct rect r, int radius, int blur, uint32_t color, int alpha);
+bool paint_picture(struct canvas *c, const uint8_t *file, size_t n);                               // made by tools/make-art.py; fills the canvas
+
+// ---- waiting.c: the words while there is no picture
 
 struct situation {
     bool port, cable;               // the network port works; there is something at the other end of its cable
@@ -120,8 +128,32 @@ struct situation {
     bool connected;                 // logged in, the first picture is on its way
     unsigned seconds;               // how long we have been waiting
 };
+#define WAITING_LINES 5
+enum trouble { NO_TROUBLE, AGAIN, STUCK };                 // it did not work, but we try again; or it needs somebody's help
+struct waiting {
+    const char *title, *lines[WAITING_LINES];              // "": a gap. They may point into the settings and the situation
+    int count;
+    int step;                       // of the four to a picture, which one goes on: 0 cable, 1 address, 2 server, 3 picture
+    enum trouble trouble;
+};
 // said: the same words in one line for the log, without this Pi's address and the time
-void waiting_draw(struct canvas *c, const struct settings *s, const struct situation *now, char *said, size_t size);
+void waiting_words(struct waiting *w, const struct settings *s, const struct situation *now, char *said, size_t size);
+
+// ---- desk.c: Cat Lab OS, the look of this Pi
+
+struct desk {
+    const struct canvas *wall;      // a picture as large as the monitor, or NULL
+    struct waiting words;
+    const char *address;            // of this Pi, or empty
+    unsigned seconds;               // how long we have been waiting
+};
+struct load { unsigned cpu, celsius, used, memory, rate; };                                        // %, MB, MB, KB/s
+void desk_start(struct canvas *c, unsigned ms);            // the first seconds after power-on
+void desk_draw(struct canvas *c, const struct desk *d);    // all but what moves
+// What moves: draws it into c, over what desk_draw has made, which is in "still". Says what is new: *a and *b. ms: any clock
+void desk_move(struct canvas *c, const struct canvas *still, const struct desk *d, unsigned ms, struct rect *a, struct rect *b);
+struct rect desk_panel_place(const struct canvas *c);
+void desk_panel(struct canvas *c, const struct load *l);   // over what is there: draw that again first
 
 // ---- find.c: names on the local network (mDNS, RFC 6762): VNC servers that announce themselves as "_rfb._tcp", and NAME.local
 

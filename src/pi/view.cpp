@@ -36,8 +36,7 @@ static bool after(uint64_t t) { return ms() >= t; }
 
 // ---- the panel: how busy this Pi is
 
-#define COLUMNS 22
-static char load[3][COLUMNS + 1];
+static struct load load;
 
 static unsigned memory_used(void)                              // in KB
 {
@@ -48,20 +47,27 @@ static unsigned memory_used(void)                              // in KB
 static void measure(void)
 {
     static uint64_t then, old_rested, old_bytes;
-    uint64_t past = ms() - then, rest = (rested - old_rested) / 1000;
-    unsigned rate = past ? (net_bytes() - old_bytes) / past : 0;   // KB/s
-    unsigned all = CMemorySystem::Get()->GetMemSize() >> 20, used = memory_used() >> 10;
-    text(load[0], sizeof *load, "CPU %3u%%  %u C", past > rest ? 100 - (unsigned)(rest * 100 / past) : 0,
-         CCPUThrottle::Get()->GetTemperature());
-    text(load[1], sizeof *load, "RAM %3u%%  %u/%u MB", used * 100 / all, used, all);
-    text(load[2], sizeof *load, "NET %3u.%02u MB/s", rate / 1000, rate / 10 % 100);
+    const uint64_t past = ms() - then, rest = (rested - old_rested) / 1000;
+    load.cpu = past > rest ? 100 - (unsigned)(rest * 100 / past) : 0;
+    load.celsius = CCPUThrottle::Get()->GetTemperature();
+    load.used = memory_used() >> 10;
+    load.memory = CMemorySystem::Get()->GetMemSize() >> 20;
+    load.rate = past ? (net_bytes() - old_bytes) / past : 0;   // KB/s
     then += past, old_rested = rested, old_bytes = net_bytes();
 }
 
 static struct rect panel(void)
 {
-    static const char *const lines[] = { load[0], load[1], load[2] };
-    return draw_panel(&screen, COLUMNS, lines, 3);
+    const struct rect r = desk_panel_place(&screen);
+    if (drawn && complete) {                                   // it is made of glass: first what is behind it
+        int x, y, right, end;
+        scale_back(&scale, r.x, r.y, &x, &y);
+        scale_back(&scale, r.x + r.w, r.y + r.h, &right, &end);
+        for (int i = r.y; i < r.y + r.h; i++) memset(screen.px + (size_t)i * screen.w + r.x, 0, r.w * sizeof *screen.px);
+        scale_draw(&scale, picture, screen.px, screen.w, { x, y, right - x + 1, end - y + 1 });
+    }
+    desk_panel(&screen, &load);
+    return r;
 }
 
 // ---- the monitor
@@ -81,17 +87,56 @@ static void show_all(void)
     show((struct rect){ 0, 0, screen.w, screen.h });
 }
 
+static struct desk desk;
+static struct canvas still;                                    // the desktop without what moves
+static bool starting;                                          // the first seconds: the cat, and not yet the desktop
+
+static const struct canvas *wall(int step, bool trouble)       // a picture for what goes on
+{
+    static const struct { const uint8_t *at, *end; } art[] = { { art_cable, art_look }, { art_look, art_connect }, { art_connect, art_end } };
+    static struct canvas ready[3];
+    const int i = step == 3 ? 2 : step == 0 && trouble ? 0 : 1;
+    struct canvas *c = &ready[i];
+    if (!c->w) {                                               // once
+        *c = { (uint32_t *)malloc((size_t)screen.w * screen.h * sizeof *c->px), screen.w, screen.h };
+        if (c->px && !paint_picture(c, art[i].at, art[i].end - art[i].at)) free(c->px), c->px = NULL;
+    }
+    return c->px ? c : NULL;
+}
+
+static void move(void)                                         // several times a second while there is no picture
+{
+    struct rect r[2] = { { 0, 0, screen.w, screen.h }, { 0, 0, 0, 0 } };
+    if (starting) desk_start(&screen, (unsigned)(ms() - began));
+    else desk_move(&screen, &still, &desk, now(), &r[0], &r[1]);
+    for (struct rect &one : r) if (one.w) screen_show(one);
+}
+
 static void waiting(void)
 {
+    static struct situation s;
     char said[sizeof told];
     bool cable = network.cable || ms() - began < 5000;         // the port needs some seconds to see that there is one
-    struct situation s = { network.port, cable, "", "", "", vnc.ready, (unsigned)((ms() - since) / 1000) };
+    s = { network.port, cable, "", "", "", vnc.ready, (unsigned)((ms() - since) / 1000) };
     text(s.address, sizeof s.address, "%s", network.address);
     text(s.server, sizeof s.server, "%s", server);
     text(s.reason, sizeof s.reason, "%s", reason);
-    waiting_draw(&screen, &conf, &s, said, sizeof said);
+    waiting_words(&desk.words, &conf, &s, said, sizeof said);
     if (strcmp(said, told)) say("on the screen: %s", strcpy(told, said));              // once
-    show((struct rect){ 0, 0, screen.w, screen.h });
+    starting = !*s.address && desk.words.trouble != STUCK && ms() - began < 5000;
+    if (starting && !stats) return move();
+    starting = false;
+    if (!still.px) still = { (uint32_t *)malloc((size_t)screen.w * screen.h * sizeof *still.px), screen.w, screen.h };
+    desk.wall = wall(desk.words.step, desk.words.trouble == STUCK);
+    desk.address = s.address;
+    desk.seconds = s.seconds;
+    desk_draw(&screen, &desk);
+    if (still.px) {
+        memcpy(still.px, screen.px, (size_t)screen.w * screen.h * sizeof *still.px);
+        struct rect a, b;
+        desk_move(&screen, &still, &desk, now(), &a, &b);
+    }
+    show({ 0, 0, screen.w, screen.h });
 }
 
 // ---- what the VNC client needs from us
@@ -278,7 +323,7 @@ static void turn_stats(void *)
     stats = !stats;
     if (stats) {
         measure();
-        say("%s, %s, %s; %u KB used", load[0], load[1], load[2], memory_used());
+        say("CPU %u%%, %u C, RAM %u/%u MB, NET %u KB/s; %u KB used", load.cpu, load.celsius, load.used, load.memory, load.rate, memory_used());
     }
     if (drawn && complete) show_all();
     else if (!drawn) waiting();
@@ -328,13 +373,18 @@ void view(const struct settings *s)
     net_start(s);
     usb_start(&keys);
     new Connection;
-    uint64_t second = ms(), moved = second;
+    uint64_t second = ms(), moved = second, moving = second + 50;
     for (int quiet = 0;; quiet++) {
         if (usb_events(&keys, &mouse)) quiet = 0;
         keys_repeat(&keys, now());
         if (mouse.moved && after(moved + 8)) {                 // a good mouse tells 1000 moves each second; 125 look the same
             mouse_flush(&mouse);
             moved = ms();
+            quiet = 0;
+        }
+        if (!drawn && (starting || still.px) && after(moving)) {
+            move();
+            moving = ms() + 50;
             quiet = 0;
         }
         if (after(second)) {

@@ -16,7 +16,7 @@ printf '%s ' "$(cat /lab/card/cmdline.txt)" > "$new/cmdline.txt"  # one line wit
 head_of() { sed -n '\#^//#!q; s#^// \{0,1\}##p' "$1"; }         # the comment at the top of a source file
 { cat /lab/LICENCES.md; printf '\nThis card was made from commit %s.\n' "$COMMIT"; } | text LICENCES.txt
 text COPYING.txt < /lab/LICENSE
-head_of /lab/src/core/font.c | text LICENCE-font.txt
+head_of /lab/src/core/shapes.c | text LICENCE-font.txt
 head_of /lab/src/core/keymaps.c | text LICENCE-keymaps.txt
 {
   echo "Notices of others in the parts of Circle that our program has in it. First its lib/usb/README, then lib/cxa_guard.cpp."
