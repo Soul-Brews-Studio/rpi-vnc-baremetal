@@ -34,10 +34,12 @@ static void check(const struct settings *s)
     MUST((!s->width && !s->height) || (s->width >= 640 && s->width <= 4096 && s->height >= 400 && s->height <= 2160));
 
     uint32_t address = whole(s->address), mask = whole(s->mask), gateway = whole(s->gateway), dns = whole(s->dns);
-    if (s->fixed) MUST(machine(address) && mask && ~mask && !(~mask & (~mask + 1)));           // ones, then zeros; some of both
-    if (s->fixed && ~mask != 1) MUST((address & ~mask) && (address & ~mask) != ~mask);
+    if (s->fixed) MUST(machine(address) && mask && ~mask > 1 && !(~mask & (~mask + 1)));       // ones, then two zeros or more
+    if (s->fixed) MUST((address & ~mask) && (address & ~mask) != ~mask);
     if (gateway) MUST(s->fixed && machine(gateway) && (gateway & mask) == (address & mask));
+    if (gateway) MUST(gateway != address && (gateway & ~mask) && (gateway & ~mask) != ~mask);
     if (dns) MUST(machine(dns));
+    MUST(s->idle_dns == (dns && !s->fixed));
     MUST(!*s->error || !strncmp(s->error, "vnc.txt: ", 9) || !strncmp(s->error, "vnc.txt, line ", 14));
 }
 
@@ -48,7 +50,7 @@ static void same(const struct settings *a, const struct settings *b)
     MUST(a->port == b->port && a->width == b->width && a->height == b->height && a->fixed == b->fixed);
     MUST(!a->fixed || (whole(a->address) == whole(b->address) && whole(a->mask) == whole(b->mask)));
     MUST(whole(a->gateway) == whole(b->gateway) && whole(a->dns) == whole(b->dns));
-    MUST(a->view_only == b->view_only && a->stats == b->stats && a->wifi == b->wifi && a->start == b->start);
+    MUST(a->view_only == b->view_only && a->stats == b->stats && a->wifi == b->wifi && a->start == b->start && a->idle_dns == b->idle_dns);
 }
 
 static void take(char *to, size_t room, const uint8_t *data, size_t size)

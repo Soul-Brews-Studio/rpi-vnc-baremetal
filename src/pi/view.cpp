@@ -161,7 +161,7 @@ static bool choose(uint8_t address[4], int *port)              // vnc.txt names 
         return false;
     }
     const char *name = conf.server[4] ? conf.server + 5 : "";
-    int count = net_servers(f, 16);
+    int count = net_servers(name, f, 16);
     if (last.port) f[count++] = last;                          // nobody announces a server now? Then where it was
     for (int i = 0; i < count; i++) {
         if (*name && !find_same_name(name, f[i].name)) continue;
@@ -193,7 +193,7 @@ static bool log_in(void)                                       // false: no conn
         if (rfb_start(&vnc, &host, conf.user, conf.password)) return true;
         since = waiting_since;
         net_close();
-        bool silent = vnc.refused && stop;                     // it has the password, and said nothing until our patience was over
+        bool silent = vnc.refused && !vnc.answered && stop;    // it has the password, and said nothing until our patience was over
         if (silent) text(vnc.error, sizeof vnc.error, "The server got the password, but gives no answer");
         retry = now() + (vnc.refused && !silent ? 30000 : 2000);       // many servers lock out who tries too often
     }

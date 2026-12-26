@@ -177,10 +177,14 @@ static bool log_in(struct rfb *r, const char *user, const char *password)
     if (get(r, word, 4)) {
         if (!get32(word)) return true;
         if (login == NONE) return explain(r);
+        r->answered = true;
     } else if (login == NONE) {
         return false;
     }
-    return refuse(r, "The server does not accept the password in vnc.txt");             // some just hang up instead of saying so
+    char all[sizeof r->error] = "The server does not accept the password in vnc.txt", why[90];
+    if (r->answered && minor == 8 && get_text(r, why, sizeof why) && *why)             // it may be for another reason
+        text(all + strlen(all), sizeof all - strlen(all), ". It says: %s", why);
+    return refuse(r, all);                                     // some just hang up instead of saying so
 }
 
 // ---- pictures
@@ -330,6 +334,7 @@ bool rfb_key(struct rfb *r, uint32_t keysym, bool down)
 {
     uint8_t m[8] = { 4, down };
     if (keysym == 0xfe20) keysym = 0xff09;                     // Shift+Tab goes out as Tab, the server knows about Shift (RFC 6143, 7.5.4)
+    if (keysym == 0xffe7 || keysym == 0xffe8) keysym += 2;     // Alt after Shift is Meta in X11, but another key to a Mac: always Alt
     put16(m + 4, keysym >> 16);
     put16(m + 6, keysym);
     return r->ready && put(r, m, sizeof m);

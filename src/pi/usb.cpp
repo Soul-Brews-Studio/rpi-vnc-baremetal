@@ -9,7 +9,6 @@
 #include <string.h>
 
 #define LONGEST 512                                            // bytes of a report
-#define POINTERS 8
 #define REPORTS 4                                              // of one device that point: a touch screen often has two
 #define QUEUE 256
 
@@ -149,8 +148,10 @@ bool usb_events(struct keys *k, struct mouse *m)
         const struct event *e = &queue[taken % QUEUE];
         if (e->keyboard && !e->size) keys_unplugged(k, e->device);
         else if (e->keyboard && e->size >= 8) keys_report(k, e->device, e->data[0], e->data + 2, now());
-        else if (!e->keyboard && !e->size) mouse_moved(m, 0, 0, 0, 0, 0);          // whatever button it held
-        else if (!e->keyboard) for (int i = 0; i < REPORTS && !hid_read(&pointers[e->device][i], e->data, e->size, m); i++) { }
+        else if (!e->keyboard && !e->size) mouse_unplugged(m, e->device);
+        if (e->keyboard || !e->size) continue;
+        m->device = e->device;
+        for (int i = 0; i < REPORTS && !hid_read(&pointers[e->device][i], e->data, e->size, m); i++) { }
     }
     return true;
 }

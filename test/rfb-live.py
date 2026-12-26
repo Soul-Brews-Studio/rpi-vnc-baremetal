@@ -224,7 +224,7 @@ def small():                                                   # for test/data: 
     print(f"for test/rfb.c: small.rfb ends with {there.width}x{there.height}, CRC-32 0x{zlib.crc32(there.tobytes()):08x}")
     viewer.end()
     desktop.root.destroy()
-    for password, wanted in (("wrong", "over: refused: The server does not accept the password in vnc.txt"),
+    for password, wanted in (("wrong", "over: refused: The server does not accept the password in vnc.txt. It says: Authentication failed"),
                              ("", "over: refused: The server wants a password; put it into vnc.txt")):
         got = Viewer("refused", password).hello
         check(got == wanted, f"the password \"{password}\"", got, wanted)

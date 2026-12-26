@@ -13,9 +13,12 @@ enum { POINTER = 0x00010001, MOUSE = 0x00010002, X = 0x00010030, Y = 0x00010031,
        BUTTON = 0x00090001,                                    // the left one; the right one and the middle one follow
        AC_PAN = 0x000c0238,                                    // the wheel turned sideways
        DIGITIZER = 0x000d0001,                                 // up to WHITE_BOARD: a pen, a light pen, and these
-       TOUCH_SCREEN = 0x000d0004, TOUCH_PAD = 0x000d0005, WHITE_BOARD = 0x000d0006, TIP_SWITCH = 0x000d0042 };
+       TOUCH_SCREEN = 0x000d0004, TOUCH_PAD = 0x000d0005, WHITE_BOARD = 0x000d0006, TIP_SWITCH = 0x000d0042,
+       CONTACT = 0x000d0051 };                                 // the number of a finger, for as long as it touches
 
 #define LONGEST (16384 * 8)                                    // bits of a report: as many as Linux takes
+#define OTHERS 60                                              // reports of other fingers until the one that we follow has gone. A
+                                                               // finger that lies still is skipped: up to 19 were recorded (eGalax)
 
 struct item { int tag, bits; uint32_t data; };
 struct globals {                                               // what holds from item to item until it changes
@@ -174,6 +177,8 @@ static void take_all(struct hid_pointer *h, const struct parser *p)
     if (take(&h->x, p, X)) h->absolute = !relative, h->null = p->flags & NULL_STATE;
     take(&h->y, p, Y);
     take(&h->touch, p, TIP_SWITCH);
+    if (take(&h->contact, p, CONTACT)) h->contact.count = (int)p->now.count;
+    else if (which(p, CONTACT) >= 0) h->contact.count = 2;     // or more
     if (relative) take(&h->wheel, p, WHEEL), take(&h->sideways, p, AC_PAN);
     take(b, p, BUTTON);
     for (int n; b->bits && b->count < 32 && (n = which(p, BUTTON + b->count)) >= 0; b->count++)
@@ -196,12 +201,12 @@ int hid_parse(struct hid_pointer *list, int max, const uint8_t *descriptor, size
     for (int i = 0; i < 256; i++)
         if (p.bits[i] > longest) longest = p.bits[i];
     for (int i = 0; i < found; i++) {
-        struct hid_pointer h = list[i];
-        bool moves = h.x.bits && h.y.bits, clicks = h.buttons.bits || h.wheel.bits || h.sideways.bits;
-        list[i].bytes = 0;
-        if (!moves && (h.kind != HID_MOUSE || h.x.bits || h.y.bits || h.touch.bits || !clicks)) continue;
-        h.bytes = (longest + 7) / 8;                           // a USB request has to be that long, whatever comes
-        list[good++] = h;
+        struct hid_pointer *h = &list[i];
+        bool moves = h->x.bits && h->y.bits, clicks = h->buttons.bits || h->wheel.bits || h->sideways.bits;
+        if (!moves && (h->kind != HID_MOUSE || h->x.bits || h->y.bits || h->touch.bits || !clicks)) continue;
+        if (h->contact.count != 1 || !h->touch.bits) h->contact.bits = h->contact.count = 0;           // the first finger is enough
+        list[good] = *h;
+        list[good++].bytes = (longest + 7) / 8;                // a USB request has to be that long, whatever comes
     }
     return good;
 }
@@ -234,6 +239,19 @@ static bool place(struct report *r, const struct hid_field *f, bool null, int *a
     return true;
 }
 
+// Some screens tell of one finger in each report, in turn. The first one that touches is the pointer, until it goes. Its last report
+// may have got lost: when only others came for a while, it is let go of.
+static bool another(struct mouse *m, uint32_t finger, bool touches)
+{
+    struct held *d = &m->held[m->device];
+    if (d->touches && d->finger != finger) {
+        if (++d->others == OTHERS) mouse_unplugged(m, m->device);
+        return true;
+    }
+    d->finger = finger, d->touches = touches, d->others = 0;
+    return false;
+}
+
 bool hid_read(const struct hid_pointer *h, const uint8_t *report, size_t n, struct mouse *m)
 {
     static const uint8_t vnc[] = { 1, 4, 2 };                  // USB counts left, right, middle
@@ -241,7 +259,8 @@ bool hid_read(const struct hid_pointer *h, const uint8_t *report, size_t n, stru
     struct report r = { .at = report, .n = n };
     bool clicks = h->buttons.bits || h->touch.bits, touch = value(&r, &h->touch, 0);       // another report may tell the buttons
 
-    int buttons = clicks ? touch : m->buttons, wheel = (int)value(&r, &h->wheel, 0), sideways = (int)value(&r, &h->sideways, 0);
+    int buttons = clicks ? touch : m->held[m->device].buttons;
+    int wheel = (int)value(&r, &h->wheel, 0), sideways = (int)value(&r, &h->sideways, 0);
     for (int i = 0; i < 3 && i < h->buttons.count; i++)
         if (value(&r, &h->buttons, i)) buttons |= vnc[i];
     if (!h->absolute) {
@@ -251,7 +270,9 @@ bool hid_read(const struct hid_pointer *h, const uint8_t *report, size_t n, stru
     }
     int x = 0, end_x = 0, y = 0, end_y = 0;
     bool has_x = place(&r, &h->x, h->null, &x, &end_x), has_y = place(&r, &h->y, h->null, &y, &end_y);
+    uint32_t finger = (uint32_t)value(&r, &h->contact, 0);
     if (r.cut) return false;
+    if (h->contact.bits && another(m, finger, touch)) return true;
     // A finger that has gone is nowhere. A pen hovers before it touches, and may say 0, 0 when it goes away. There is a bit for
     // that, "In Range", but some tablets use it the other way round.
     bool gone = h->touch.bits && !touch && (h->kind == HID_FINGER || (!x && !y));

@@ -1,6 +1,7 @@
 // Packets from anybody, any number of them, with questions and results in between. The input is the name of a computer, or
-// nothing when we look for servers; a 0; and for each packet 8 bytes (from whom, its length, room for a question, room for
-// results) and the packet. Seeds: "find DIRECTORY", the program made of test/find.c, writes what the tests say in this form.
+// nothing when we look for servers, or "=NAME" when we look for them and need that one; a 0; and for each packet 8 bytes (from
+// whom, its length, room for a question, room for results) and the packet. Seeds: "find DIRECTORY", the program made of
+// test/find.c, writes what the tests say in this form.
 #include "../src/core/core.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,8 +60,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     const uint8_t *end = size ? memchr(data, 0, size) : NULL;
     if (!end) return 0;
-    bool all = end == data;
-    struct finder *f = find_new(all ? NULL : (const char *)data);
+    bool all = end == data || *data == '=';
+    struct finder *f = find_new(all ? NULL : (const char *)data, end > data && all ? (const char *)data + 1 : NULL);
     MUST(f);
     size -= end + 1 - data;
     for (data = end + 1; size >= 8;) {

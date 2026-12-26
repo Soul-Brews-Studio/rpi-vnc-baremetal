@@ -47,7 +47,11 @@ static uint32_t symbol(const struct keys *k, uint8_t usage, int on)            /
     const struct keymap_key *key = k->group ? find(k->map[1], usage, first->letters) : NULL;
     if (!key) key = find(first, usage, 0);                     // a key that the second layout does not have is that of the first
     if (!key) key = find(keymaps, usage, 0);
-    return key ? keymap_symbols[key->symbols + keymap_columns[key->columns][on] - '0'] : 0;
+    if (!key) return 0;
+    uint32_t keysym = keymap_symbols[key->symbols + keymap_columns[key->columns][on] - '0'];
+    if (keysym >> 8 != 0x1008fe) return keysym;
+    // A command for the X server at this keyboard, like Ctrl+Alt+F2 (XF86Switch_VT_2): the one that we show needs the key itself
+    return keymap_symbols[key->symbols + keymap_columns[key->columns][on & ~(SHIFT | CTRL | ALT)] - '0'];
 }
 
 // ---- modifiers

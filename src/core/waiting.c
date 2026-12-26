@@ -68,6 +68,7 @@ static void explain(struct page *p, const struct settings *s, const struct situa
         add(p, now->server);
         add(p, *now->reason ? now->reason : "Connecting");
     }
+    if (s->idle_dns) add(p, "\"dns\" in vnc.txt needs a fixed address");
     if (s->start) add(p, "\"start\" in vnc.txt does nothing in this version");
 }
 

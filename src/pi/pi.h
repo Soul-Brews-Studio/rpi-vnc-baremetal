@@ -27,7 +27,8 @@ void screen_show(struct rect r);               // and then copy this part of it 
 struct network { bool port, cable; char address[16]; };
 void net_start(const struct settings *s);
 struct network net_state(void);
-int net_servers(struct found *list, int max);                              // VNC servers that announce themselves; takes 1.2 s
+int net_servers(const char *name, struct found *list, int max);            // VNC servers that announce themselves; takes 1.2 s. The one
+                                                                           // with this name is there even if they are too many
 bool net_lookup(const char *host, uint8_t address[4]);                     // a name or an address
 const char *net_connect(const uint8_t address[4], int port);               // NULL: connected; or why not, in words for the screen
 // Waits for n bytes. Before each wait, a quarter of a second at most, it asks "go_on". false: that said no, or the connection is over.

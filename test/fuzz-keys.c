@@ -30,7 +30,7 @@ static uint32_t *find(uint32_t keysym)
 static void on_key(void *ctx, uint32_t keysym, bool goes_down)
 {
     uint32_t *place = find(goes_down && !repeating ? 0 : keysym);
-    must(ctx == &k && keysym && place);
+    must(ctx == &k && keysym && place && keysym >> 8 != 0x1008fe);                                     // no command for an X server
     if (repeating) must(goes_down && (again || now - pressed >= 400));
     else *place = goes_down ? keysym : 0;
     if (goes_down && !repeating) pressed = now;

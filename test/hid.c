@@ -207,11 +207,11 @@ static const struct device devices[] = {
       "00460000161e0026c80f81020931163c0026c30f3600004600008102b4c0c0",
       { { "02 03 c9 05 24 0a", "694,688:0 694,688:1" }, { "02 03 c6 05 27 0a", "693,689:1" },
         { "02 00 c6 05 27 0a", "693,689:0" }, { "01 01 c9 05 24 0a", "1424,1079:0 1424,1079:1" } } },
-    // Ideacom 1cb6:6650, hid-devices. 10, flags (1 it touches), y, x, size (2 bytes each). It has the report of a mouse, too,
-    // but nobody has seen it
+    // Ideacom 1cb6:6650, hid-devices. 10, flags (1 it touches), y, x (2 bytes each), how hard, which finger: each finger has a
+    // report of its own. From the fifth on there are two. It has the report of a mouse, too, but nobody has seen it
     { "another touch panel",
-      "up to 8 bytes: places, x 10:32+16 0..8191, y 10:16+16 0..8191, finger 10:8+1; places, x 1:32+16 0..8191, y "
-      "1:16+16 0..8191, 2 buttons 1:8+1",
+      "up to 8 bytes: places, x 10:32+16 0..8191, y 10:16+16 0..8191, finger 10:8+1, which 10:56+8; places, x 1:32+16 "
+      "0..8191, y 1:16+16 0..8191, 2 buttons 1:8+1",
       "050d0904a101850a0922a100094209321500250195027501810295068103050126ff1f75109501550d6533093135004661138102093046"
       "73228102050d75089501093026ff00810209518102850c095525029501b102c00600ff8502090175089507b1028503090275089507b102"
       "8504090375089507b1028505090475089507b102850609057508962700b102850709067508962700b1028508090775089507b102850909"
@@ -219,7 +219,9 @@ static const struct device devices[] = {
       "a10005091901290215002501750195028102750695018101050109310930150027ff1f0000751095028102c00901a102150026ff009502"
       "75088103c0c0",
       { { "0a 00 ec 1e e4 00 5e 01", "" }, { "0a 03 ec 1e e6 00 5c 01", "54,1043:0 54,1043:1" },
-        { "0a 03 b2 04 32 1f f4 01", "1871,158:1" }, { "0a 00 b2 04 32 1f f4 01", "1871,158:0" } } },
+        { "0a 03 b2 04 32 1f f4 01", "1871,158:1" }, { "0a 00 b2 04 32 1f f4 01", "1871,158:0" },
+        { "0a 03 e6 15 20 15 be 01", "1267,738:0 1267,738:1" }, { "0a 00 ee 0a 58 19 de 02", "" }, { "0a 03 e6 15 20 15 be 01", "" },
+        { "0a 03 ee 0a 5a 19 70 02", "" }, { "0a 00 12 12 2a 12 e6 01", "1267,738:0" } } },
     // Huion Inspiroy Q11K, https://github.com/DIGImend/tablets with what it sent when no driver was there: 10, flags (1 it
     // touches, 64 or 128 it is near), x, y, how hard it is pressed (2 bytes each)
     { "a drawing tablet",
@@ -531,6 +533,7 @@ static const char *describe(const struct hid_pointer *p, int count)
         sprintf(buttons, "%d buttons", p->buttons.count);
         n += value(s + n, buttons, p, &p->buttons, false);
         n += value(s + n, p->kind == HID_FINGER ? "finger" : "pen", p, &p->touch, false);
+        n += value(s + n, "which", p, &p->contact, false);
         n += value(s + n, "wheel", p, &p->wheel, true);
         n += value(s + n, "sideways", p, &p->sideways, true);
     }
@@ -816,6 +819,89 @@ static void turned(char *out, int x, int y, int held, int steps, int forward, in
         sprintf(out + strlen(out), " %d,%d:%d %d,%d:%d", x, y, held | (steps > 0 ? forward : back), x, y, held);
 }
 
+// Several fingers or devices: each word is a report, and what is sent for all of them is compared
+static bool plays(const char *what, const struct hid_pointer *p, struct mouse *m, const char *const *reports, const char *wanted)
+{
+    static char got[5000];
+    int all = 0;
+    *got = 0;
+    for (; *reports; reports++) {                              // "1:01 05 00 00": from the second device; "1:": it is unplugged
+        size_t n;
+        uint8_t *r = bytes(*reports + 2, &n);
+        m->device = **reports - '0';
+        const char *one = n ? read(p, r, n, m) : (sent_n = 0, *sent = 0, mouse_unplugged(m, m->device), sent);
+        if (one && *one && all < 900) all += snprintf(got + all, sizeof got - all, "%s%s", all ? " " : "", one);
+        free(r);
+    }
+    bool good = same(what, "all reports", got, wanted);
+    if (good) printf("ok %s\n", what);
+    return good;
+}
+#define PLAYS(what, p, m, wanted, ...) plays(what, p, m, (const char *const[]){ __VA_ARGS__, NULL }, wanted)
+
+static void two_mice(void)
+{
+    static struct hid_pointer p[MOST];
+    struct mouse m = { .send = note };
+    size_t n;
+    uint8_t *d = bytes(devices[0].descriptor, &n);             // QEMU's mouse
+    parse(p, d, n);
+    free(d);
+    mouse_monitor(&m, 1920, 1080);
+    PLAYS("one mouse drags while another one moves, and is unplugged", p, &m, "960,540:1 961,540:1 966,540:1 966,540:0",
+          "0:01 00 00 00", "1:00 01 00 00", "0:01 05 00 00", "1:", "0:00 00 00 00");
+
+    d = bytes("05 01 09 02 a1 01 09 38 15 81 25 7f 75 08 95 01 81 06 c0", &n);
+    parse(p, d, n);
+    free(d);
+    m.device = 0;
+    mouse_moved(&m, 0, 0, 1, 0, 0);
+    PLAYS("a wheel without buttons turns while a mouse drags", p, &m, "966,540:9 966,540:1", "1:01");
+    m.device = 0;
+    sent_n = 0, *sent = 0;
+    mouse_moved(&m, 0, 0, 0, 0, 0);
+    if (same("a wheel without buttons", "the mouse lets go", sent, "966,540:0"))
+        printf("ok ... and does not take over what the mouse held\n");
+}
+
+// One finger in each report: tip, its number, x and y (0 to 1000); how many there are. Made by hand, no recording of such a screen
+#define FINGER "09 22 a1 02 09 42 15 00 25 01 75 01 95 01 81 02 75 07 81 03 09 51 25 7f 75 08 81 02 05 01 26 e8 03 75 10 95 02" XY \
+    "81 02 05 0d c0"
+static void fingers(void)
+{
+    static const char down[] = "0:01 00 64 00 64 00 02", other[] = "0:01 01 84 03 84 03 00";
+    static struct hid_pointer p[MOST];
+    struct mouse m = { .send = note };
+    size_t n;
+    uint8_t *d = bytes("05 0d 09 04 a1 01" FINGER "09 54 75 08 95 01 81 02 c0", &n);
+    same("one finger in each report", "its descriptor", describe(p, parse(p, d, n)),
+         "up to 7 bytes: places, x 0:16+16 0..1000, y 0:32+16 0..1000, finger 0:0+1, which 0:8+8");
+    free(d);
+    mouse_monitor(&m, 1920, 1080);
+    PLAYS("a second finger does nothing while the first one touches", p, &m, "192,108:0 192,108:1 384,216:1 384,216:0",
+          down, other, down, other, "0:00 01 84 03 84 03 02", "0:01 00 c8 00 c8 00 01", "0:00 00 c8 00 c8 00 01");
+    PLAYS("then it may be the first", p, &m, "1727,971:0 1727,971:1 1727,971:0", other, "0:00 01 84 03 84 03 01");
+    PLAYS("a finger on each of two screens", p, &m, "192,108:0 192,108:1 1727,971:1 1727,971:0",
+          down, "1:01 01 84 03 84 03 01", "0:00 00 64 00 64 00 01", "1:");
+    PLAYS("a screen that comes back has forgotten its finger", p, &m, "192,108:0 192,108:1 192,108:0 1727,971:0 1727,971:1 1727,971:0",
+          down, "0:", other, "0:");
+    #define TEN other, other, other, other, other, other, other, other, other, other
+    #define FIFTY TEN, TEN, TEN, TEN, TEN
+    #define NINE other, other, other, other, other, other, other, other, other
+    PLAYS("the first one is still there now and then", p, &m, "192,108:0 192,108:1 192,108:0",
+          down, FIFTY, NINE, down, FIFTY, NINE, "0:");
+    PLAYS("nobody says that it went, and 60 reports are of another: let go, and then take that one", p, &m,
+          "192,108:1 192,108:0 1727,971:0 1727,971:1 1727,971:0", down, FIFTY, TEN, other, "0:");
+
+    d = bytes("05 0d 09 04 a1 01" FINGER FINGER "c0", &n);     // two of them in each report: their places in it may change
+    same("two fingers in each report", "its descriptor", describe(p, parse(p, d, n)),
+         "up to 12 bytes: places, x 0:16+16 0..1000, y 0:32+16 0..1000, finger 0:0+1");
+    free(d);
+    mouse_monitor(&m, 1920, 1080);
+    PLAYS("then the first place in the report counts", p, &m, "192,108:0 192,108:1 1727,971:1 1727,971:0",
+          "0:01 00 64 00 64 00 01 01 84 03 84 03", "0:01 01 84 03 84 03 00 00 64 00 64 00", "0:00 01 84 03 84 03 00 00 00 00 00 00");
+}
+
 static void random_devices(void)
 {
     enum { DEVICES = 20000 };
@@ -890,6 +976,8 @@ int main(int argc, char **argv)
     many_usages();
     deep();
     long_item();
+    two_mice();
+    fingers();
     random_devices();
     return failed;
 }
