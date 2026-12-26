@@ -22,15 +22,17 @@ static char server[160], reason[200], own[16];                 // whom we show, 
 static struct found chosen, last;                              // with "find": the server that we try, and the one that we showed
 static const char *stop;                                       // why the connection has to end
 static char told[400];                                         // what the waiting screen said last
-static uint32_t began, since, heard, asked, retry, resized;    // times: this program began, and the wait or the connection; the server's
+static uint64_t began, since, heard, asked, retry, resized;    // times: this program began, and the wait or the connection; the server's
 static bool drawn, complete, stats;                            // ... last sign of life, our question for one; the next try; its new size
+static int sizes;                                              // how many the server's screen has had within one update
 static int64_t missing;                                        // pixels that a picture still lacks before it is complete
-static uint32_t rested;                                        // us that nobody had anything to do
+static uint64_t rested;                                        // us that nobody had anything to do
 
 // drawn: the monitor shows the server's screen, and no longer the message. complete: what comes in is drawn at once. After a start or a
 // new size it waits until all of it is there: no blinking, no half pictures.
 
-static bool after(uint32_t t) { return (int32_t)(now() - t) >= 0; }
+static uint64_t ms(void) { return CTimer::GetClockTicks64() / 1000; }           // now() turns over after 49 days
+static bool after(uint64_t t) { return ms() >= t; }
 
 // ---- the panel: how busy this Pi is
 
@@ -45,14 +47,15 @@ static unsigned memory_used(void)                              // in KB
 
 static void measure(void)
 {
-    static uint32_t then, old_rested;
-    static uint64_t old_bytes;
-    uint32_t ms = now() - then, rest = (rested - old_rested) / 1000, rate = ms ? (net_bytes() - old_bytes) / ms : 0;      // KB/s
+    static uint64_t then, old_rested, old_bytes;
+    uint64_t past = ms() - then, rest = (rested - old_rested) / 1000;
+    unsigned rate = past ? (net_bytes() - old_bytes) / past : 0;   // KB/s
     unsigned all = CMemorySystem::Get()->GetMemSize() >> 20, used = memory_used() >> 10;
-    text(load[0], sizeof *load, "CPU %3u%%  %u C", ms > rest ? 100 - rest * 100 / ms : 0, CCPUThrottle::Get()->GetTemperature());
+    text(load[0], sizeof *load, "CPU %3u%%  %u C", past > rest ? 100 - (unsigned)(rest * 100 / past) : 0,
+         CCPUThrottle::Get()->GetTemperature());
     text(load[1], sizeof *load, "RAM %3u%%  %u/%u MB", used * 100 / all, used, all);
     text(load[2], sizeof *load, "NET %3u.%02u MB/s", rate / 1000, rate / 10 % 100);
-    then += ms, old_rested = rested, old_bytes = net_bytes();
+    then += past, old_rested = rested, old_bytes = net_bytes();
 }
 
 static struct rect panel(void)
@@ -81,8 +84,8 @@ static void show_all(void)
 static void waiting(void)
 {
     char said[sizeof told];
-    bool cable = network.cable || now() - began < 5000;        // the port needs some seconds to see that there is one
-    struct situation s = { network.port, cable, "", "", "", vnc.ready, (now() - since) / 1000 };
+    bool cable = network.cable || ms() - began < 5000;         // the port needs some seconds to see that there is one
+    struct situation s = { network.port, cable, "", "", "", vnc.ready, (unsigned)((ms() - since) / 1000) };
     text(s.address, sizeof s.address, "%s", network.address);
     text(s.server, sizeof s.server, "%s", server);
     text(s.reason, sizeof s.reason, "%s", reason);
@@ -96,12 +99,12 @@ static void waiting(void)
 static bool go_on(void)                                        // before each wait for the server. false: it is over
 {
     static uint64_t bytes;
-    if (bytes != net_bytes()) bytes = net_bytes(), heard = now();
+    if (bytes != net_bytes()) bytes = net_bytes(), heard = ms();
     if (!vnc.ready && after(since + 10000)) stop = "it takes too long to log in";
     if (vnc.ready && after(heard + 12000)) stop = "the server stopped answering";
     if (stop) return false;
     if (vnc.ready && after(heard + 4000) && after(asked + 4000)) {                     // nothing moves on its screen, or it is gone:
-        asked = now();                                                                 // ask for one pixel
+        asked = ms();                                                                  // ask for one pixel
         rfb_ask(&vnc, false, (struct rect){ 0, 0, 1, 1 });
     }
     return true;
@@ -124,11 +127,17 @@ static void host_random(void *, void *to, size_t n)
 
 static uint32_t *host_size(void *, int w, int h)
 {
+    let_others();                                              // first: all is still as it was. A server may send thousands of sizes
+    if (!vnc.ready) sizes = 0;
+    if (++sizes > 50) {
+        stop = "the size of its screen changes without end";
+        return NULL;
+    }
     if ((int64_t)w * h > LARGEST || !scale_init(&scale, w, h, screen.w, screen.h)) return NULL;
     memset(picture, 0, (size_t)w * h * sizeof *picture);
     missing = (int64_t)w * h;
     complete = false;
-    resized = now();
+    resized = ms();
     return picture;
 }
 
@@ -141,6 +150,7 @@ static void host_drawn(void *, struct rect r)
 
 static void host_updated(void *)
 {
+    sizes = 0;
     if (complete || (missing > 0 && !after(resized + 5000))) return;
     complete = drawn = true;
     *told = 0;
@@ -183,19 +193,19 @@ static bool log_in(void)                                       // false: no conn
     static const struct rfb_host host = { NULL, host_read, host_write, host_random, host_size, host_drawn, host_updated };
     uint8_t address[4];
     int port;
-    retry = now() + 2000;
+    retry = ms() + 2000;
     if (!choose(address, &port)) return false;
     const char *why = net_connect(address, port);
     if (!why) {
-        uint32_t waiting_since = since;
+        uint64_t waiting_since = since;
         stop = NULL;
-        since = now();                                         // for go_on()
+        since = ms();                                          // for go_on()
         if (rfb_start(&vnc, &host, conf.user, conf.password)) return true;
         since = waiting_since;
         net_close();
         bool silent = vnc.refused && stop;                     // it has the password, and said nothing until our patience was over
         if (silent) text(vnc.error, sizeof vnc.error, "The server got the password, but gives no answer");
-        retry = now() + (vnc.refused && !silent ? 30000 : 2000);       // many servers lock out who tries too often
+        retry = ms() + (vnc.refused && !silent ? 30000 : 2000);        // many servers lock out who tries too often
     }
     if (why || *vnc.error) text(reason, sizeof reason, "%s", why ? why : vnc.error);
     else text(reason, sizeof reason, "It does not speak VNC with us: %s", stop ? stop : "it closed the connection");
@@ -206,17 +216,17 @@ static void stay_connected(void)                               // until it is ov
 {
     *reason = 0;
     last = chosen;
-    since = now();
+    since = ms();
     text(own, sizeof own, "%s", network.address);
     say("connected to %s, \"%s\"%s", server, vnc.name, conf.view_only ? ", view only" : "");
     while (rfb_message(&vnc)) { }
     const char *why = stop ? stop : *vnc.error ? vnc.error : "the server closed the connection";
-    say("connection to %s ended after %u s: %s", server, (now() - since) / 1000, why);
+    say("connection to %s ended after %u s: %s", server, (unsigned)((ms() - since) / 1000), why);
     text(reason, sizeof reason, "%c%s", *why >= 'a' && *why <= 'z' ? *why - 32 : *why, why + 1);
     rfb_end(&vnc);
     net_close();
     drawn = false;
-    since = now();
+    since = ms();
     retry = since + 1000;
 }
 
@@ -314,29 +324,29 @@ void view(const struct settings *s)
     }
     say("monitor: %dx%d", screen.w, screen.h);
     mouse_monitor(&mouse, screen.w, screen.h);
-    since = began = now();
+    since = began = ms();
     net_start(s);
     usb_start(&keys);
     new Connection;
-    uint32_t second = now(), moved = now();
+    uint64_t second = ms(), moved = second;
     for (int quiet = 0;; quiet++) {
         if (usb_events(&keys, &mouse)) quiet = 0;
         keys_repeat(&keys, now());
         if (mouse.moved && after(moved + 8)) {                 // a good mouse tells 1000 moves each second; 125 look the same
             mouse_flush(&mouse);
-            moved = now();
+            moved = ms();
             quiet = 0;
         }
         if (after(second)) {
             every_second();
-            second = now() + 1000 - (now() - second) % 1000;
+            second += (ms() - second) / 1000 * 1000 + 1000;
             quiet = 0;
         }
         let_others();
         if (quiet < 4 || !CScheduler::Get()->EnumerateTasks(rests, NULL)) continue;    // a packet goes through several hands
-        unsigned start = CTimer::GetClockTicks();
+        uint64_t start = CTimer::GetClockTicks64();
         net_sleep();
-        rested += CTimer::GetClockTicks() - start;
+        rested += CTimer::GetClockTicks64() - start;
         quiet = 0;
     }
 }
