@@ -605,6 +605,14 @@ static void the_wanted_one(void)                               // "find Anna's M
     }
     expect("in capitals it is the same server", found(f), "ANNA'S MAC 192.0.2.1:5900");
     find_free(f);
+    f = start(NULL);                                           // two that are written alike: neither takes the place of the other
+    complete("Anna's Mac|" RFB, "b|local", 5900, "192.0.2.2");
+    send_from(f, "192.0.2.2");
+    for (int i = 0; i < 20; i++) sprintf(name, "S%02d", i), announce(f, name);
+    complete(ANNAS, "annas|local", 5900, "192.0.2.77");
+    send_from(f, "192.0.2.77");
+    expect("two with this name, and 20 others", found(f), "Anna's Mac 192.0.2.2:5900, " ANNAS_IS_THERE);
+    find_free(f);
     wanted_server = NULL;
 }
 

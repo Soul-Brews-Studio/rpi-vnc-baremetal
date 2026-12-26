@@ -459,6 +459,12 @@ static void test_messages(void)
     same_bytes("keys, and Shift+Tab is a Tab", s.heard, s.heard_size,
                TEXT("\4\1\0\0\1\0\x0e\1" "\4\0\0\0\0\0\0\x61" "\4\1\0\0\0\0\xff\x09"));
     s.heard_size = 0;
+    rfb_key(&s.r, 0xffe7, true), rfb_key(&s.r, 0xffe7, false), rfb_key(&s.r, 0xffe8, true), rfb_key(&s.r, 0xffe8, false);
+    rfb_key(&s.r, 0xffe9, true), rfb_key(&s.r, 0xffea, false), rfb_key(&s.r, 0xffeb, true), rfb_key(&s.r, 0x100ffe7, true);
+    same_bytes("Alt after Shift, which is Meta, goes out as Alt, and nothing else changes", s.heard, s.heard_size,
+               TEXT("\4\1\0\0\0\0\xff\xe9" "\4\0\0\0\0\0\xff\xe9" "\4\1\0\0\0\0\xff\xea" "\4\0\0\0\0\0\xff\xea"
+                    "\4\1\0\0\0\0\xff\xe9" "\4\0\0\0\0\0\xff\xea" "\4\1\0\0\0\0\xff\xeb" "\4\1\0\0\1\0\xff\xe7"));
+    s.heard_size = 0;
     rfb_pointer(&s.r, 259, 17, 1 | 16), rfb_pointer(&s.r, -5, 200, 0), rfb_pointer(&s.r, 300, -1, 128);
     same_bytes("the mouse, inside of the screen", s.heard, s.heard_size,
                TEXT("\5\x11\1\3\0\x11" "\5\0\0\0\0\xc7" "\5\x80\1\x2b\0\0"));
