@@ -123,6 +123,9 @@ static const struct one {
     { "start in vnc.txt", { .start = true }, { ONLINE, .server = "mac.local:5900" },
       "Waiting for the remote screen", "mac.local:5900 Connecting \"start\" in vnc.txt does nothing in this version",
       PI "192.0.2.10", "Waiting for 0:00" },
+    { "dns in vnc.txt, but no fixed address", { .idle_dns = true }, { ONLINE, .server = "mac.local:5900" },
+      "Waiting for the remote screen", "mac.local:5900 Connecting \"dns\" in vnc.txt needs a fixed address",
+      PI "192.0.2.10", "Waiting for 0:00" },
 };
 
 static void each_situation(void)
@@ -153,9 +156,9 @@ static void every_situation(void)
 {
     static const char *const errors[] = { "", "vnc.txt, line 2: stats is yes or no", "There is no vnc.txt on the SD card" };
     int count = 0, bad = 0;
-    for (int bits = 0; bits < 256 * 3 * WIDTHS; bits++) {
-        int w = widths[bits / (256 * 3)];
-        struct settings s = { .wifi = bits & 1, .start = bits & 2 };
+    for (int bits = 0; bits < 256 * 3 * WIDTHS * 2; bits++) {
+        int w = widths[bits / (256 * 3) % WIDTHS];
+        struct settings s = { .wifi = bits & 1, .start = bits & 2, .idle_dns = bits / (256 * 3) >= WIDTHS };
         struct situation now = { .port = bits & 4, .cable = bits & 8, .connected = bits & 16, .seconds = bits };
         strcpy(s.error, errors[bits / 256 % 3]);
         if (bits & 32) strcpy(now.address, "198.51.100.254");
@@ -164,12 +167,14 @@ static void every_situation(void)
         draw(w, &s, &now);
         const char *shape = bad_shape(w), *got = words();
         bool wants_wifi = s.wifi && !*s.error && (!now.port || !now.cable), wants_start = s.start && !*s.error;
+        bool wants_dns = s.idle_dns && !*s.error;
         char time[40];
         snprintf(time, sizeof time, "Waiting for %d:%02d", bits / 60, bits % 60);
         if (!shape && strcmp(shown.lines[shown.count - 1], time)) shape = "another time";
         if (!shape && strcmp(shown.lines[shown.count - 2], bits & 32 ? PI "198.51.100.254" : NONE)) shape = "another address";
         if (!shape && wants_wifi != !!strstr(got, "version has no Wi-Fi")) shape = "Wi-Fi";
         if (!shape && wants_start != !!strstr(got, "\"start\"")) shape = "start";
+        if (!shape && wants_dns != !!strstr(got, "\"dns\"")) shape = "dns";
         char log[3000] = "";                                   // the title and all lines but the empty ones
         snprintf(log, sizeof log, "%s:", shown.title);
         for (int i = 0; i < shown.count - 3; i++)
@@ -178,7 +183,7 @@ static void every_situation(void)
         if (shape && bad++ < 5) printf("FAILED situation %d, %d pixels wide: got %s in \"%s\"\n", bits, w, shape, got);
         count++;
     }
-    if (!bad) printf("ok %d situations: no line too long, the last two always there, a word about Wi-Fi and start\n", count);
+    if (!bad) printf("ok %d situations: no line too long, the last two always there, a word about Wi-Fi, start and dns\n", count);
     failed |= bad > 0;
 }
 

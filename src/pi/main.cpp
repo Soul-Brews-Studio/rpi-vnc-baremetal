@@ -78,5 +78,6 @@ int main(void)
     settings_read(&s, found ? file : NULL, n);
     if (*s.error) say("%s", s.error);
     if (s.wifi || s.start) say("%s in vnc.txt does nothing in this version", s.wifi ? "wifi" : "start");
+    if (s.idle_dns) say("dns in vnc.txt does nothing, it needs a fixed address");
     view(&s);
 }

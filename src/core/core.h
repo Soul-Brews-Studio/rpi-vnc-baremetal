@@ -34,6 +34,7 @@ struct settings {
     int width, height;              // of the monitor; 0: its own choice
     char keyboard[64];              // "us", or two of them like "us,th"
     bool wifi, start;               // were filled in, but this version has neither: the waiting screen and the log say so
+    bool idle_dns;                  // dns was filled in, but with DHCP the network names its own: they say that, too
     char error[200];                // the first thing in the file that makes no sense, in words for the screen; empty: all is well
 };
 void settings_read(struct settings *s, const char *file, size_t size);          // file NULL: there is none on the card
@@ -71,8 +72,8 @@ struct rfb {
     char name[80];                  // what the server calls itself: printable, cut when it is long
     bool ready;                     // logged in: keys and the mouse may be sent
     bool refused;                   // it wanted a password, and there was none or it was wrong: do not try again at once
-    char error[160];                // why it ended, in words for the screen; empty when host->read or write gave up
     bool answered;                  // ... and it said so itself: that is no server that only fell silent
+    char error[160];                // why it ended, in words for the screen; empty when host->read or write gave up
     struct zrle *zrle;
 };
 bool rfb_start(struct rfb *r, const struct rfb_host *host, const char *user, const char *password);     // logs in, asks for the whole picture
@@ -159,24 +160,24 @@ uint8_t keys_lights(const struct keys *k);                 // bit 0 Num Lock, bi
 
 // ---- mouse.c, hid.c: mice, tablets and touch screens
 
-struct mouse {
 #define POINTERS 8
+struct mouse {
     void (*send)(void *ctx, int x, int y, int buttons);    // on the monitor; buttons as VNC counts them: 1 left, 2 middle, 4 right,
     void *ctx;                                             // 8 and 16 the wheel (away from the hand, and back), 32 and 64 sideways
     int w, h, x, y, buttons;                               // buttons: all that are down, on whichever device
     bool moved;                                            // since the last send
-};
     int device;                                            // whose report comes next, 0 to POINTERS - 1: set it before each of them
     struct held {
         uint8_t buttons, others;                           // others: how many reports in a row were of other fingers
         bool touches;                                      // a finger of a screen that tells of one finger in each report ...
         uint32_t finger;                                   // ... and which one
     } held[POINTERS];                                      // by each device
+};
 void mouse_monitor(struct mouse *m, int w, int h);         // a new monitor: the pointer is in its middle
 void mouse_moved(struct mouse *m, int dx, int dy, int buttons, int wheel, int sideways);
 void mouse_placed(struct mouse *m, int x, int max_x, int y, int max_y, int buttons, int wheel, int sideways);    // x from 0 to max_x
-void mouse_flush(struct mouse *m);                         // sends a move that waits: a good mouse tells 1000 of them each second
 void mouse_unplugged(struct mouse *m, int device);         // lets go of what it held
+void mouse_flush(struct mouse *m);                         // sends a move that waits: a good mouse tells 1000 of them each second
 
 struct hid_field { int bit, bits, count; int32_t low, high; };                 // bits 0: the report has none; count: of buttons in a row
 struct hid_pointer {                                       // one kind of report. A device may have several
@@ -186,8 +187,8 @@ struct hid_pointer {                                       // one kind of report
     bool null;                                             // a value outside of its range means "nowhere"
     struct hid_field buttons, x, y, wheel, sideways;
     struct hid_field touch;                                // a finger or pen on the surface: counts as the left button
-};
     struct hid_field contact;                              // which finger this is, if a report has only one
+};
 // Fills the list, and returns how many reports of this device point, click or scroll. hid_read() takes nothing with an empty one
 int hid_parse(struct hid_pointer *list, int max, const uint8_t *descriptor, size_t n);
 bool hid_read(const struct hid_pointer *p, const uint8_t *report, size_t n, struct mouse *m);      // false: not one of its reports

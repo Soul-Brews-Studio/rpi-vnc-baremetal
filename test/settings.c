@@ -60,6 +60,7 @@ static const char *describe(const struct settings *s)          // only what is n
     if (strcmp(s->keyboard, "us")) SAY("keyboard=%s ", s->keyboard);
     if (s->wifi) SAY("wifi ");
     if (s->start) SAY("start ");
+    if (s->idle_dns) SAY("idle_dns ");
     if (*s->error) SAY("ERROR %s", s->error);
     return to;
 }
@@ -255,18 +256,17 @@ static void servers(void)
 
 static void addresses(void)
 {
-    static const uint32_t masks[] = {                          // /1 to /31, from Python
+    static const uint32_t masks[] = {                          // /1 to /30, from Python
         0x80000000, 0xc0000000, 0xe0000000, 0xf0000000, 0xf8000000, 0xfc000000, 0xfe000000, 0xff000000,
         0xff800000, 0xffc00000, 0xffe00000, 0xfff00000, 0xfff80000, 0xfffc0000, 0xfffe0000, 0xffff0000,
         0xffff8000, 0xffffc000, 0xffffe000, 0xfffff000, 0xfffff800, 0xfffffc00, 0xfffffe00, 0xffffff00,
-        0xffffff80, 0xffffffc0, 0xffffffe0, 0xfffffff0, 0xfffffff8, 0xfffffffc, 0xfffffffe
+        0xffffff80, 0xffffffc0, 0xffffffe0, 0xfffffff0, 0xfffffff8, 0xfffffffc
     };
     static const struct { const char *address, *gateway; bool inside; } gateways[] = {     // from Python. 198.18.x.x: for tests
         { "192.0.2.10/24", "192.0.2.1", true },          { "192.0.2.10/24", "198.51.100.1", false },
         { "192.0.2.10/25", "192.0.2.126", true },        { "192.0.2.10/25", "192.0.2.129", false },
         { "198.51.100.130/26", "198.51.100.129", true }, { "198.51.100.130/26", "198.51.100.193", false },
         { "198.51.100.6/30", "198.51.100.5", true },     { "198.51.100.6/30", "198.51.100.9", false },
-        { "198.51.100.6/31", "198.51.100.7", true },     { "198.51.100.6/31", "198.51.100.5", false },
         { "198.18.5.4/22", "198.18.7.254", true },       { "198.18.5.4/22", "198.18.8.1", false },
         { "198.18.5.4/15", "198.19.255.254", true },     { "198.18.5.4/15", "198.51.100.1", false },
         { "169.254.10.10/16", "169.254.200.1", true },   { "169.254.10.10/16", "192.0.2.1", false },
@@ -275,13 +275,13 @@ static void addresses(void)
     char file[100], what[100];
     struct settings s;
     int right = 0;
-    for (int bits = 1; bits <= 31; bits++) {
+    for (int bits = 1; bits <= 30; bits++) {
         read_bytes(&s, file, snprintf(file, sizeof file, "address = 192.0.2.10/%d\n", bits));
         uint32_t mask = (uint32_t)s.mask[0] << 24 | s.mask[1] << 16 | s.mask[2] << 8 | s.mask[3];
         right += s.fixed && !*s.error && !strcmp(dotted(s.address), "192.0.2.10") && mask == masks[bits - 1];
     }
     snprintf(what, sizeof what, "%d", right);
-    check("all 31 masks", what, "31");
+    check("all 30 masks", what, "30");
     for (size_t i = 0; i < sizeof gateways / sizeof *gateways; i++) {
         int size = snprintf(file, sizeof file, "gateway = %s\naddress = %s\n", gateways[i].gateway, gateways[i].address);
         read_bytes(&s, file, size);
@@ -295,6 +295,28 @@ static void addresses(void)
     // No machine can have these: nobody, oneself, groups, everybody. Then the name of a network; and with /32 it is alone
     refuse("address", "0.0.0.0/24|0.0.0.0/0|127.0.0.1/8|224.0.0.251/24|239.1.2.3/8|240.0.0.1/4|255.255.255.255/24|192.0.2.255/24|"
            "192.0.2.127/25|192.0.2.0/24|192.0.2.128/25|198.18.0.0/15|192.0.2.10/32", "address is dhcp, or like 192.0.2.10/24");
+    refuse("address", "10.0.0.2/31|192.0.2.10/31|192.0.2.11/31",               // right, but the network of Circle cannot do it
+           "/31 does not work in this version, only a larger network like 192.0.2.10/24");
+    static const struct { const char *address, *gateway, *error; } nobody[] = {
+        #define OWN "vnc.txt: gateway is the address of this Pi, and has to be that of the router"
+        #define WHOLE "vnc.txt: gateway is an address of the whole network, and has to be that of the router"
+        { "10.0.0.2/24", "10.0.0.2", OWN }, { "10.0.0.2/24", "10.0.0.255", WHOLE }, { "10.0.0.2/24", "10.0.0.0", WHOLE },
+        { "198.51.100.6/30", "198.51.100.6", OWN }, { "198.51.100.6/30", "198.51.100.7", WHOLE },
+        { "198.51.100.6/30", "198.51.100.4", WHOLE }, { "192.0.2.10/25", "192.0.2.127", WHOLE },
+        { "198.18.5.4/22", "198.18.7.255", WHOLE },
+    };
+    for (size_t i = 0; i < sizeof nobody / sizeof *nobody; i++) {
+        snprintf(what, sizeof what, "address %s, gateway %s", nobody[i].address, nobody[i].gateway);
+        read_bytes(&s, file, snprintf(file, sizeof file, "address = %s\ngateway = %s\n", nobody[i].address, nobody[i].gateway));
+        check(what, s.gateway[0] ? "it is still there" : s.error, nobody[i].error);
+    }
+    TRY("an address like that in a larger network", "address = 198.18.5.4/22\ngateway = 198.18.6.0\n",
+        "address=198.18.5.4/255.255.252.0 gateway=198.18.6.0 ");
+    TRY("dns without a fixed address: no error, but it does nothing", "dns = 192.0.2.53\n", "dns=192.0.2.53 idle_dns ");
+    TRY("... also when the address was a fixed one before", "dns = 192.0.2.53\naddress = 192.0.2.10/24\naddress = dhcp\n",
+        "dns=192.0.2.53 idle_dns ");
+    TRY("dns with a fixed address", "dns = 192.0.2.53\naddress = 192.0.2.10/24\n",
+        "address=192.0.2.10/255.255.255.0 dns=192.0.2.53 ");
     refuse("gateway", "0.0.0.0|224.0.0.251|255.255.255.0|127.0.0.1|192.0.2.1/24|192.0.2.|1|router",
            "gateway is an address like 192.0.2.1");
     refuse("dns", "0.0.0.0|192.0.2.1 198.51.100.1", "dns is an address like 192.0.2.1");
