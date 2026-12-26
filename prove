@@ -19,10 +19,20 @@ results, printing = {}, threading.Lock()
 class Pi:
     def __init__(self, part, port):
         self.part, self.name = part, f"rpi-vnc-baremetal-prove-{part}"
+        self.steps, self.began = [], time.monotonic()
         self.env = {**os.environ, "RPI_VNC_NAME": self.name, "RPI_VNC_VIEW": str(port)}
         self.dir = RUNS / self.name
 
+    def did(self, what):                                       # for a failure that does not come again: what was done when, with the Pi's last line
+        last = self.log().rstrip().splitlines()[-1:] or ["-"]
+        self.steps.append(f"{time.strftime('%H:%M:%S')} {time.monotonic() - self.began:7.2f} s  {what}    | {last[0][:70]}")
+
+    def why(self):                                             # all that is known after a failure
+        seen = self.exec("ip -br link show tap0; ps -eo etimes,stat,args | cut -c1-110; tail -20 /pi/qemu.log; echo; tail -40 /pi/server.log")
+        return "\n".join([self.log(), "---- what was done (clock, seconds, the last line of the Pi)", *self.steps, f"---- load {os.getloadavg()}", seen])
+
     def run(self, *args, ok=(0,)):
+        self.did("run " + " ".join(map(str, args)))
         r = subprocess.run([LAB / "run", *map(str, args)], env=self.env, text=True, capture_output=True)
         if r.returncode not in ok:
             raise RuntimeError(f"run {' '.join(map(str, args))}: {(r.stdout + r.stderr).strip()}")
@@ -45,9 +55,10 @@ class Pi:
         return re.findall(r"\[ *([\d.]+)\] PICTURE on the screen", self.log())
 
     def wait(self, what, pattern, seconds=30, after=0):        # until the log has the pattern more often than "after"
-        end = time.time() + seconds
+        self.did(f"wait for {pattern!r} more often than {after}")
+        end = time.monotonic() + seconds                       # not the clock on the wall: somebody may set it
         while self.count(pattern) <= after:
-            if time.time() > end:
+            if time.monotonic() > end:
                 raise RuntimeError(f"no {what} after {seconds} s")
             time.sleep(0.05)
 
@@ -121,6 +132,7 @@ print(count((255, 95, 87), 92, 131, 106, 145) > 100, count((29, 29, 31), 100, 17
         return int(re.findall(r"(\d+) KB used", self.log())[-1])
 
     def link(self, state):                                     # up or down: the other end of the Pi's cable
+        self.did(f"link {state}")
         subprocess.run(["docker", "exec", self.name, "ip", "link", "set", "tap0", state], check=True)
 
     def events(self, do):                                      # what the remote computer gets from keyboard and mouse while do() runs
@@ -556,7 +568,7 @@ def part(name):
         todo(pi)
     except Exception as e:
         pi.say(False, f"stopped: {e if isinstance(e, RuntimeError) else traceback.format_exc()}")
-        (PROOF / f"FAILED-{name}.log").write_text(pi.log())
+        (PROOF / f"FAILED-{name}.log").write_text(pi.why())
     finally:
         if not os.environ.get("KEEP"):
             try:
