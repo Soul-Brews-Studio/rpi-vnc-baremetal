@@ -10,7 +10,7 @@ It ends with 0 only if every line of results.txt says ok. The page "What was tes
 import json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback
 
 LAB = pathlib.Path(__file__).resolve().parent
-WORK = pathlib.Path(os.environ.get("RPI_VNC_WORK", LAB / ".work"))
+WORK = pathlib.Path(os.environ.get("RPI_VNC_WORK") or LAB / ".work")
 PROOF, RUNS = WORK / "proof", WORK / "runs"
 HELLO = "Shift_L h e l l o space p i minus 7".split()
 results, printing = {}, threading.Lock()
@@ -214,8 +214,9 @@ def sizes(pi):
         pi.wait("picture", "PICTURE on the screen", 40, before)
         fits = f"{size} shown as {shown}" in pi.log()
         time.sleep(1)
+        good, pixels = pi.like()
         pi.shot(f"server-{size}")
-        pi.say(fits, f"a remote screen of {size} is shown as {shown} on the 1280x720 monitor")
+        pi.say(fits and good, f"a remote screen of {size} is shown as {shown} on the 1280x720 monitor; {pixels}")
     pi.run("server", "4k")
     pi.wait("4K picture", "PICTURE on the screen.* 3840x2160 shown as 1280x720", 60)
     time.sleep(1)
@@ -237,7 +238,7 @@ def sizes(pi):
 
 
 def only_one(pi):
-    web = f"/run/user/{os.getuid()}/{pi.name}/web.sock"
+    web = f"/run/user/{os.getuid()}/rpi-vnc-baremetal/{pi.name}/web.sock"
     far, own = ["-H", "X-Forwarded-For: 192.0.2.7"], (pi.dir / "own").read_text().split()[0]
     asked = [subprocess.run(["curl", "-s", "-o", "/dev/null", "-m", "5", "-w", "%{http_code}", "--unix-socket", web, *who, "http://pi/vnc.html"],
                             text=True, capture_output=True).stdout
@@ -347,8 +348,10 @@ def login(pi):
     pi.run("set", "server = 10.0.2.2", "password = secret7", "view_only = yes", "address = 10.0.2.77/24")
     pi.power_on("fixed address, fixed server, VNC password, view only")
     pi.say("cable in, address 10.0.2.77" in pi.log(), "the Pi has the fixed address 10.0.2.77")
-    keys = pi.typed("abc")
-    pi.say(keys == [], f"view_only = yes: typed \"abc\" on the Pi, the server got: {' '.join(keys) or 'nothing'}")
+    limit = re.findall(r"slower above (\d+) C", pi.log())
+    pi.say(limit == ["78"], f"cmdline.txt on the card is read: the processor gets slower above {' '.join(limit)} C")
+    got = re.findall(r"\((Raw\w+)\)", pi.events(lambda: [pi.run("type", "abc"), pi.run("point", 200, 300), pi.run("click", "left"), pi.run("click", "up")]))
+    pi.say(got == [], f"view_only = yes: typed \"abc\", moved the pointer, clicked and turned the wheel on the Pi, the server got: {' '.join(got) or 'nothing'}")
     before = pi.dir / "before.png"
     pi.run("shot", before)
     pi.run("press", "ctrl-alt-s")
@@ -362,8 +365,11 @@ def login(pi):
     pi.say("in the area (912, 0, 1280, 112)" in differs and gone, f"Ctrl+Alt+S shows CPU, RAM and network, also with view_only: {differs}; pressed again: {pixels}")
 
     pi.again("password = wrong")
+    pi.exec("mdel -i /pi/card.img@@4M ::cmdline.txt")          # an older card
     pi.run("power", "on")
     pi.wait("refusal", "does not accept the password")
+    limit = re.findall(r"slower above (\d+) C", pi.log())
+    pi.say(limit == ["60"], f"a card without cmdline.txt starts, too: the processor gets slower above {' '.join(limit)} C, as Circle does by itself")
     time.sleep(12)
     tries = (pi.dir / "server.log").read_text().count("Authentication error")
     pi.message("wrong-password", "The server does not accept the password in vnc.txt")

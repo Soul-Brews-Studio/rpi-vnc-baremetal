@@ -14,7 +14,7 @@ core() {        # NAME COMPILER...
   printf '%s\n' /lab/src/core/*.c | xargs -P 8 -I{} sh -c "cd $1 && ${*:2} -c {}"
   ar rcs "$1.a" "$1"/*.o
 }
-core gcc gcc $warnings -O2 -fsanitize=address,undefined -Wframe-larger-than=2048
+core gcc gcc $warnings -O2 -fsanitize=address,undefined -Werror=frame-larger-than=2048
 core clang clang $warnings -O1 -fsanitize=fuzzer-no-link,address,undefined
 
 tests() { find /lab/test -name '*.c' -printf '%f\n' | sed 's/\.c$//' | grep "$@" | sort; }

@@ -11,10 +11,9 @@ default:
 build *step:
     ./build "$@"
 
-# a new emulated Pi, until the remote picture is on its screen; then a link to it (size: of its monitor)
+# a new emulated Pi, until the remote picture is on its screen; then a link to it, also when a pixel is wrong (size: of its monitor)
 up size="1280x720":
-    ./run up "$@"
-    @./run view
+    @./run up "$@"; up=$?; ! ./run ps | grep -q "Pi on" || ./run view && exit $up
 
 # a link to its screen, with keyboard and mouse: in your tailnet if this computer is in one (or --local, --window)
 view *where:
