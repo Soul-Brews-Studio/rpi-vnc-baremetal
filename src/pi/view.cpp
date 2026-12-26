@@ -1,0 +1,342 @@
+// The viewer. Two things take turns. The connection: it finds the server, logs in, puts what comes on the monitor, and when that ends,
+// whatever the reason, it begins again; it never gives up. And the main loop: keyboard and mouse, and once a second the network, the
+// waiting screen and the panel. Nobody else works while one of them draws.
+#include "pi.h"
+#include <circle/bcmrandom.h>
+#include <circle/bcmwatchdog.h>
+#include <circle/cputhrottle.h>
+#include <circle/memory.h>
+#include <circle/sched/scheduler.h>
+#include <circle/timer.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LARGEST (7680 * 4320)                                  // pixels of a remote screen
+
+static struct settings conf;
+static struct network network;                                 // as it was a moment ago
+static struct rfb vnc;                                         // vnc.ready: connected
+static struct scale scale;
+static uint32_t *picture;                                      // the server's screen as it sent it
+static char server[160], reason[200], own[16];                 // whom we show, why we do not, and our address when we connected
+static struct found chosen, last;                              // with "find": the server that we try, and the one that we showed
+static const char *stop;                                       // why the connection has to end
+static char told[400];                                         // what the waiting screen said last
+static uint32_t began, since, heard, asked, retry, resized;    // times: this program began, and the wait or the connection; the server's
+static bool drawn, complete, stats;                            // ... last sign of life, our question for one; the next try; its new size
+static int64_t missing;                                        // pixels that a picture still lacks before it is complete
+static uint32_t rested;                                        // us that nobody had anything to do
+
+// drawn: the monitor shows the server's screen, and no longer the message. complete: what comes in is drawn at once. After a start or a
+// new size it waits until all of it is there: no blinking, no half pictures.
+
+static bool after(uint32_t t) { return (int32_t)(now() - t) >= 0; }
+
+// ---- the panel: how busy this Pi is
+
+#define COLUMNS 22
+static char load[3][COLUMNS + 1];
+
+static unsigned memory_used(void)                              // in KB
+{
+    CMemorySystem *m = CMemorySystem::Get();
+    return (m->GetMemSize() - m->GetHeapFreeSpace(HEAP_LOW) - m->GetHeapFreeSpace(HEAP_HIGH)) >> 10;
+}
+
+static void measure(void)
+{
+    static uint32_t then, old_rested;
+    static uint64_t old_bytes;
+    uint32_t ms = now() - then, rest = (rested - old_rested) / 1000, rate = ms ? (net_bytes() - old_bytes) / ms : 0;      // KB/s
+    unsigned all = CMemorySystem::Get()->GetMemSize() >> 20, used = memory_used() >> 10;
+    text(load[0], sizeof *load, "CPU %3u%%  %u C", ms > rest ? 100 - rest * 100 / ms : 0, CCPUThrottle::Get()->GetTemperature());
+    text(load[1], sizeof *load, "RAM %3u%%  %u/%u MB", used * 100 / all, used, all);
+    text(load[2], sizeof *load, "NET %3u.%02u MB/s", rate / 1000, rate / 10 % 100);
+    then += ms, old_rested = rested, old_bytes = net_bytes();
+}
+
+static struct rect panel(void)
+{
+    static const char *const lines[] = { load[0], load[1], load[2] };
+    return draw_panel(&screen, COLUMNS, lines, 3);
+}
+
+// ---- the monitor
+
+static void show(struct rect r)                                // the panel is in it before anybody sees it: no blinking
+{
+    static struct rect p;                                      // where the panel is, once it was there
+    bool behind = !p.w || (r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+    if (stats && behind) p = panel();
+    screen_show(r);
+}
+
+static void show_all(void)
+{
+    memset(screen.px, 0, (size_t)screen.w * screen.h * sizeof *screen.px);
+    scale_draw(&scale, picture, screen.px, screen.w, (struct rect){ 0, 0, vnc.w, vnc.h });
+    show((struct rect){ 0, 0, screen.w, screen.h });
+}
+
+static void waiting(void)
+{
+    char said[sizeof told];
+    bool cable = network.cable || now() - began < 5000;        // the port needs some seconds to see that there is one
+    struct situation s = { network.port, cable, "", "", "", vnc.ready, (now() - since) / 1000 };
+    text(s.address, sizeof s.address, "%s", network.address);
+    text(s.server, sizeof s.server, "%s", server);
+    text(s.reason, sizeof s.reason, "%s", reason);
+    waiting_draw(&screen, &conf, &s, said, sizeof said);
+    if (strcmp(said, told)) say("on the screen: %s", strcpy(told, said));              // once
+    show((struct rect){ 0, 0, screen.w, screen.h });
+}
+
+// ---- what the VNC client needs from us
+
+static bool go_on(void)                                        // before each wait for the server. false: it is over
+{
+    static uint64_t bytes;
+    if (bytes != net_bytes()) bytes = net_bytes(), heard = now();
+    if (!vnc.ready && after(since + 10000)) stop = "it takes too long to log in";
+    if (vnc.ready && after(heard + 12000)) stop = "the server stopped answering";
+    if (stop) return false;
+    if (vnc.ready && after(heard + 4000) && after(asked + 4000)) {                     // nothing moves on its screen, or it is gone:
+        asked = now();                                                                 // ask for one pixel
+        rfb_ask(&vnc, false, (struct rect){ 0, 0, 1, 1 });
+    }
+    return true;
+}
+
+static bool host_read(void *, void *to, size_t n) { return net_read(to, n, go_on); }
+
+static bool host_write(void *, const void *from, size_t n)
+{
+    const char *why = net_write(from, n);
+    if (why && !stop) stop = why;
+    return !why;
+}
+
+static void host_random(void *, void *to, size_t n)
+{
+    CBcmRandomNumberGenerator source;
+    for (uint8_t *p = (uint8_t *)to; n--;) *p++ = source.GetNumber() >> 8;
+}
+
+static uint32_t *host_size(void *, int w, int h)
+{
+    if ((int64_t)w * h > LARGEST || !scale_init(&scale, w, h, screen.w, screen.h)) return NULL;
+    memset(picture, 0, (size_t)w * h * sizeof *picture);
+    missing = (int64_t)w * h;
+    complete = false;
+    resized = now();
+    return picture;
+}
+
+static void host_drawn(void *, struct rect r)
+{
+    if (complete) show(scale_draw(&scale, picture, screen.px, screen.w, r));
+    else missing -= (int64_t)r.w * r.h;
+    let_others();
+}
+
+static void host_updated(void *)
+{
+    if (complete || (missing > 0 && !after(resized + 5000))) return;
+    complete = drawn = true;
+    *told = 0;
+    show_all();
+    say("PICTURE on the screen: %s, \"%s\", %dx%d shown as %dx%d", server, vnc.name, vnc.w, vnc.h, scale.dw, scale.dh);
+}
+
+// ---- the connection
+
+static bool choose(uint8_t address[4], int *port)              // vnc.txt names a server, or says "find" or "find NAME"
+{
+    struct found f[17];
+    *port = conf.port;
+    if (strncmp(conf.server, "find", 4) || (conf.server[4] && conf.server[4] != ' ')) {
+        text(server, sizeof server, "%s:%d", conf.server, conf.port);
+        if (net_lookup(conf.server, address)) return true;
+        text(reason, sizeof reason, "There is no computer with this name");
+        return false;
+    }
+    const char *name = conf.server[4] ? conf.server + 5 : "";
+    int count = net_servers(f, 16);
+    if (last.port) f[count++] = last;                          // nobody announces a server now? Then where it was
+    for (int i = 0; i < count; i++) {
+        if (*name && !find_same_name(name, f[i].name)) continue;
+        chosen = f[i];
+        memcpy(address, chosen.address, 4);
+        *port = chosen.port;
+        text(server, sizeof server, "%s (%d.%d.%d.%d:%d)", chosen.name, address[0], address[1], address[2], address[3], *port);
+        return true;
+    }
+    *server = 0;
+    if (count) text(reason, sizeof reason, "There is \"%s\", but not \"%s\"", f[0].name, name);
+    else text(reason, sizeof reason, "No VNC server has announced itself on this network yet. Not every one does that: "
+                                     "then write its address into vnc.txt");
+    return false;
+}
+
+static bool log_in(void)                                       // false: no connection, see reason
+{
+    static const struct rfb_host host = { NULL, host_read, host_write, host_random, host_size, host_drawn, host_updated };
+    uint8_t address[4];
+    int port;
+    retry = now() + 2000;
+    if (!choose(address, &port)) return false;
+    const char *why = net_connect(address, port);
+    if (!why) {
+        uint32_t waiting_since = since;
+        stop = NULL;
+        since = now();                                         // for go_on()
+        if (rfb_start(&vnc, &host, conf.user, conf.password)) return true;
+        since = waiting_since;
+        net_close();
+        bool silent = vnc.refused && stop;                     // it has the password, and said nothing until our patience was over
+        if (silent) text(vnc.error, sizeof vnc.error, "The server got the password, but gives no answer");
+        retry = now() + (vnc.refused && !silent ? 30000 : 2000);       // many servers lock out who tries too often
+    }
+    if (why || *vnc.error) text(reason, sizeof reason, "%s", why ? why : vnc.error);
+    else text(reason, sizeof reason, "It does not speak VNC with us: %s", stop ? stop : "it closed the connection");
+    return false;
+}
+
+static void stay_connected(void)                               // until it is over
+{
+    *reason = 0;
+    last = chosen;
+    since = now();
+    text(own, sizeof own, "%s", network.address);
+    say("connected to %s, \"%s\"%s", server, vnc.name, conf.view_only ? ", view only" : "");
+    while (rfb_message(&vnc)) { }
+    const char *why = stop ? stop : *vnc.error ? vnc.error : "the server closed the connection";
+    say("connection to %s ended after %u s: %s", server, (now() - since) / 1000, why);
+    text(reason, sizeof reason, "%c%s", *why >= 'a' && *why <= 'z' ? *why - 32 : *why, why + 1);
+    rfb_end(&vnc);
+    net_close();
+    drawn = false;
+    since = now();
+    retry = since + 1000;
+}
+
+static void look(void)                                         // at the network port, and says what has changed
+{
+    static struct network old = { false, false, "?" };
+    network = net_state();
+    if (network.cable != old.cable || strcmp(network.address, old.address))
+        say("network: %s, cable %s, address %s", network.port ? "Ethernet" : "no Ethernet port", network.cable ? "in" : "out",
+            *network.address ? network.address : "none");
+    old = network;
+}
+
+class Connection : public CTask
+{
+public:
+    Connection(void) : CTask(256 * 1024) { SetName("vnc"); }
+    void Run(void) override
+    {
+        for (;; let_others(20)) {
+            look();
+            if (*conf.error || !network.cable || !*network.address || !after(retry)) continue;
+            char before[sizeof reason];
+            text(before, sizeof before, "%s", reason);
+            if (log_in()) stay_connected();
+            else if (strcmp(before, reason)) say("no picture: %s%s%s", server, *server ? ": " : "", reason);
+        }
+    }
+};
+
+// ---- keyboard and mouse
+
+static bool controls(void) { return vnc.ready && drawn && !conf.view_only; }
+
+static void send_key(void *, uint32_t keysym, bool down)
+{
+    if (controls()) rfb_key(&vnc, keysym, down);
+}
+
+static void send_pointer(void *, int x, int y, int buttons)
+{
+    if (!controls()) return;
+    scale_back(&scale, x, y, &x, &y);
+    rfb_pointer(&vnc, x, y, buttons);
+}
+
+static void turn_stats(void *)
+{
+    stats = !stats;
+    if (stats) {
+        measure();
+        say("%s, %s, %s; %u KB used", load[0], load[1], load[2], memory_used());
+    }
+    if (drawn && complete) show_all();
+    else if (!drawn) waiting();
+}
+
+// ---- the main loop
+
+static void every_second(void)
+{
+    static int offline;
+    static CBcmWatchdog watchdog;
+    watchdog.Start(15);                                        // if this program ever hangs, the Pi starts again
+    CCPUThrottle::Get()->SetOnTemperature();
+    look();
+    offline = network.cable && !strcmp(network.address, own) ? 0 : offline + 1;
+    if (vnc.ready && offline >= 3) stop = network.cable ? "the address of this Pi has changed" : "the network cable is out";
+    if (stats) measure();
+    if (!drawn) waiting();
+    else if (stats) screen_show(panel());
+}
+
+static boolean rests(CTask *, const char *name, TTaskState state, TTaskFlags flags, void *)
+{
+    return state != TaskStateReady || flags == TaskFlagRunning || !strcmp(name, "net");    // that one always looks for more
+}
+
+void view(const struct settings *s)
+{
+    static struct keys keys;
+    static struct mouse mouse;
+    conf = *s;
+    stats = s->stats;
+    keys.key = send_key, keys.stats = turn_stats, mouse.send = send_pointer;
+    if (!keys_init(&keys, s->keyboard)) {
+        if (!*conf.error) text(conf.error, sizeof conf.error, "vnc.txt: there is no keyboard \"%s\"", s->keyboard);
+        say("%s", conf.error);
+        keys_init(&keys, "us");
+    }
+    picture = (uint32_t *)CMemorySystem::HeapAllocate((size_t)LARGEST * sizeof *picture, HEAP_ANY);
+    while (!picture || !screen_open(s->width, s->height)) {
+        say("monitor: there is no memory for the picture");
+        let_others(10000);
+    }
+    say("monitor: %dx%d", screen.w, screen.h);
+    mouse_monitor(&mouse, screen.w, screen.h);
+    since = began = now();
+    net_start(s);
+    usb_start(&keys);
+    new Connection;
+    uint32_t second = now(), moved = now();
+    for (int quiet = 0;; quiet++) {
+        if (usb_events(&keys, &mouse)) quiet = 0;
+        keys_repeat(&keys, now());
+        if (mouse.moved && after(moved + 8)) {                 // a good mouse tells 1000 moves each second; 125 look the same
+            mouse_flush(&mouse);
+            moved = now();
+            quiet = 0;
+        }
+        if (after(second)) {
+            every_second();
+            second = now() + 1000 - (now() - second) % 1000;
+            quiet = 0;
+        }
+        let_others();
+        if (quiet < 4 || !CScheduler::Get()->EnumerateTasks(rests, NULL)) continue;    // a packet goes through several hands
+        unsigned start = CTimer::GetClockTicks();
+        net_sleep();
+        rested += CTimer::GetClockTicks() - start;
+        quiet = 0;
+    }
+}
