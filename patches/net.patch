@@ -679,7 +679,7 @@ index 453d01c..20d78c4 100644
  	}
  
 diff --git a/lib/net/udpconnection.cpp b/lib/net/udpconnection.cpp
-index be3b78f..8e1af99 100644
+index be3b78f..e9f8bb6 100644
 --- a/lib/net/udpconnection.cpp
 +++ b/lib/net/udpconnection.cpp
 @@ -43,6 +43,8 @@ struct TUDPPrivateData
@@ -691,6 +691,32 @@ index be3b78f..8e1af99 100644
  #define UDP_CONFIG_MSS	(ETH_MAX_LEN - ETH_HEADER_LEN - IP_HEADER_LEN - UDP_HEADER_LEN)
  
  CUDPConnection::CUDPConnection (CNetConfig	*pNetConfig,
+@@ -168,9 +170,9 @@ int CUDPConnection::Send (CNetBuffer *pNetBuffer, int nFlags)
+ 	pHeader->nChecksum = m_Checksum.Calculate (pHeader, nPacketLength);
+ 
+ 	assert (m_pNetworkLayer != 0);
+-	boolean bOK = m_pNetworkLayer->Send (m_ForeignIP, pNetBuffer, IPPROTO_UDP);
+-	
+-	return bOK ? nLength : -NET_ERROR_IO;
++	m_pNetworkLayer->Send (m_ForeignIP, pNetBuffer, IPPROTO_UDP);	// if it fails, a notification comes
++
++	return nLength;			// the buffer is gone in any case, the caller must not delete it
+ }
+ 
+ int CUDPConnection::Receive (CNetBuffer **ppNetBuffer, int nFlags)
+@@ -281,9 +283,9 @@ int CUDPConnection::SendTo (CNetBuffer *pNetBuffer, int nFlags,
+ 	pHeader->nChecksum = m_Checksum.Calculate (pHeader, nPacketLength);
+ 
+ 	assert (m_pNetworkLayer != 0);
+-	boolean bOK = m_pNetworkLayer->Send (rForeignIP, pNetBuffer, IPPROTO_UDP);
+-	
+-	return bOK ? nLength : -NET_ERROR_IO;
++	m_pNetworkLayer->Send (rForeignIP, pNetBuffer, IPPROTO_UDP);	// if it fails, a notification comes
++
++	return nLength;			// the buffer is gone in any case, the caller must not delete it
+ }
+ 
+ int CUDPConnection::ReceiveFrom (CNetBuffer **ppNetBuffer, int nFlags,
 @@ -519,6 +521,13 @@ int CUDPConnection::PacketReceived (CNetBuffer *pPacket,
  		return 0;
  	}

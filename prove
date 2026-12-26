@@ -312,6 +312,13 @@ rm -f /tmp/leases; exec "${a[@]/10.0.2.15,10.0.2.50/10.0.2.60,10.0.2.70}"
     pi.say(starts == 1, f"its addresses were {' and '.join(addresses)}, and the program started {starts} time{'s' * (starts != 1)}")
     (PROOF / "moved.log").write_text(pi.log())
 
+    pi.again("server = screen.example", "address = 10.0.2.15/24", "dns = 192.0.2.53")
+    pi.run("power", "on")
+    pi.wait("message", "There is no computer with this name")
+    time.sleep(8)                                              # some more questions that nobody can carry
+    starts = pi.count("rpi-vnc-baremetal on a")
+    pi.say(starts == 1, f"the name server is in another network, and there is no gateway: the program started {starts} time{'s' * (starts != 1)}")
+
 
 def late(pi):                                                  # a Pi that has been on for long
     for days, end in ("4", 2**64 / 62.5e12), ("50", 2**32 / 1000):    # there a number in its clock becomes too large
