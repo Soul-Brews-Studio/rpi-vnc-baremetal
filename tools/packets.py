@@ -23,9 +23,9 @@ def frame(kind, data, to=None, source=None):
     cable.send(((to or PI) + (source or mac) + struct.pack(">H", kind) + data).ljust(60, b"\0"))
 
 
-def packet(protocol, data, to=None, source=MY_IP, target=PI_IP, total=None, options=b""):
+def packet(protocol, data, to=None, source=MY_IP, target=PI_IP, total=None, options=b"", piece=0):
     total = 20 + len(options) + len(data) if total is None else total
-    head = struct.pack(">BBHHHBBH", 0x45 + len(options) // 4, 0, total, 1, 0, 64, protocol, 0)
+    head = struct.pack(">BBHHHBBH", 0x45 + len(options) // 4, 0, total, 1, piece, 64, protocol, 0)
     head += source + target + options
     frame(0x800, head[:10] + struct.pack(">H", checksum(head)) + head[12:] + data, to)
 
@@ -36,9 +36,9 @@ def tcp(port, seq, ack, flags, data=b"", options=b"", words=None, window=60000):
     packet(6, s[:16] + struct.pack(">H", checksum(MY_IP + PI_IP + struct.pack(">HH", 6, len(s)) + s)) + s[18:])
 
 
-def echo(number, code=0, source=MY_IP):
+def echo(number, code=0, source=MY_IP, piece=0):
     m = struct.pack(">BBHHH", 8, code, 0, 77, number) + b"x" * 20
-    packet(1, m[:2] + struct.pack(">H", checksum(m)) + m[4:], source=source)
+    packet(1, m[:2] + struct.pack(">H", checksum(m)) + m[4:], source=source, piece=piece)
 
 
 def arp(kind, target, to=None, source=None):                    # 1: who has target? 2: an answer
@@ -75,13 +75,17 @@ def attempt(seconds=20, port=None):                             # the viewer's n
     raise SystemExit("no   the viewer does not try to connect any more")
 
 
+def answers(number, seconds):
+    return any(f[12:14] == b"\x08\0" and f[23] == 1 and f[34] == 0 and f[40:42] == struct.pack(">H", number) for f in frames(seconds))
+
+
 def alive(seconds):
     global pings
     end = time.time() + seconds
     while time.time() < end:
         pings += 1
         echo(pings)
-        if any(f[12:14] == b"\x08\0" and f[23] == 1 and f[34] == 0 and f[40:42] == struct.pack(">H", pings) for f in frames(0.5)):
+        if answers(pings, 0.5):
             return True
 
 
@@ -120,6 +124,17 @@ def talk(port, mine, theirs, data, n, window=60000):            # says data, and
     return mine, theirs
 
 
+def login():                                                    # a real one, up to where the viewer has more to say than it may
+    port, theirs = connected()
+    mine, theirs = talk(port, 1001, theirs, b"RFB 003.008\n", 12)
+    mine, theirs = talk(port, mine, theirs, b"\1\1", 1)
+    mine, theirs = talk(port, mine, theirs, b"\0\0\0\0", 1)
+    screen = struct.pack(">HHBBBBHHHBBBxxxI", 64, 64, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0, 4) + b"none"
+    mine, theirs = talk(port, mine, theirs, screen, 0, window=0)
+    time.sleep(0.3)
+    return port, mine, theirs
+
+
 PI = b""
 cable.settimeout(20)
 arp(1, PI_IP, ALL)
@@ -152,6 +167,9 @@ packet(6, b"x" * 19)
 packet(17, b"x" * 8)
 survives("pieces of ARP, IP, ICMP, TCP and UDP")
 
+echo(60000, piece=1)                                            # 8 bytes into a packet, and the last piece of it
+say(not answers(60000, 1), "a later piece of a packet is not taken for a whole one")
+
 for what, options in (("a TCP segment without a header", {"words": 0}), ("a TCP segment that is shorter than its header", {"words": 15}),
                       ("a TCP option of 0 bytes", {"options": b"\x08\0\0\0"}),
                       ("a TCP option that ends after the header", {"options": b"\x01\x01\x02\xff"})):
@@ -160,19 +178,21 @@ for what, options in (("a TCP segment without a header", {"words": 0}), ("a TCP 
     survives(what)
     over(port, 1001)
 
-port, theirs = connected()                                      # a real login, up to where the viewer has more to say than it may
-mine, theirs = talk(port, 1001, theirs, b"RFB 003.008\n", 12)
-mine, theirs = talk(port, mine, theirs, b"\1\1", 1)
-mine, theirs = talk(port, mine, theirs, b"\0\0\0\0", 1)
-screen = struct.pack(">HHBBBBHHHBBBxxxI", 64, 64, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0, 4) + b"none"
-mine, theirs = talk(port, mine, theirs, screen, 0, window=0)
-time.sleep(0.3)
+port, mine, theirs = login()
 tcp(port, mine + 0x7000000, 0, SYN, options=b"\x02\x04\0\x0a")  # and now it should send pieces of 10 bytes
 time.sleep(0.1)
 tcp(port, mine, theirs, ACK)
 heard = sum(len(data) for p, _, _, data, _ in segments(1) if p == port)
 survives(f"another segment size in the middle of a connection (then the viewer said {heard} bytes more)")
 over(port, mine)
+
+port, mine, theirs = login()                                    # the viewer hangs up, but this server does not take what it still has to say
+mine, theirs = talk(port, mine, theirs, b"\xff", 0, window=0)
+for _ in frames(7):
+    pass
+tcp(port, mine, theirs, ACK, window=0)
+flags = [flags for p, _, flags, _, _ in segments(1) if p == port]
+say(flags and flags[0] & RST, "7 s after the viewer has hung up nothing is left of that connection, even if the server never reads")
 
 for what, more in (("a server that wants to connect itself, and says nothing more", True),
                    ("the same, and it does not even finish that", False)):

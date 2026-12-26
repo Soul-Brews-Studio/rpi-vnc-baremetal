@@ -705,3 +705,42 @@ index be3b78f..8e1af99 100644
  	pPacket->RemoveHeader (sizeof (TUDPHeader));
  
  	TUDPPrivateData Data;
+diff --git a/lib/timer.cpp b/lib/timer.cpp
+index b678339..4156aeb 100644
+--- a/lib/timer.cpp
++++ b/lib/timer.cpp
+@@ -208,6 +208,16 @@ boolean CTimer::SetTime (unsigned nTime, boolean bLocal)
+ 	return TRUE;
+ }
+ 
++#if defined (USE_PHYSICAL_COUNTER) && AARCH == 64
++
++// nCounter * CLOCKHZ needs more than 64 bits after 4 days
++static inline u64 CounterToClock (u64 nCounter, u64 nFrequency)
++{
++	return nCounter / nFrequency * CLOCKHZ + nCounter % nFrequency * CLOCKHZ / nFrequency;
++}
++
++#endif
++
+ unsigned CTimer::GetClockTicks (void)
+ {
+ #ifndef USE_PHYSICAL_COUNTER
+@@ -234,7 +244,7 @@ unsigned CTimer::GetClockTicks (void)
+ 	u64 nCNTFRQ;
+ 	asm volatile ("mrs %0, CNTFRQ_EL0" : "=r" (nCNTFRQ));
+ 
+-	return (unsigned) (nCNTPCT * CLOCKHZ / nCNTFRQ);
++	return (unsigned) CounterToClock (nCNTPCT, nCNTFRQ);
+ #endif
+ #endif
+ }
+@@ -272,7 +282,7 @@ u64 CTimer::GetClockTicks64 (void)
+ 	u64 nCNTFRQ;
+ 	asm volatile ("mrs %0, CNTFRQ_EL0" : "=r" (nCNTFRQ));
+ 
+-	return nCNTPCT * CLOCKHZ / nCNTFRQ;
++	return CounterToClock (nCNTPCT, nCNTFRQ);
+ #endif
+ #endif
+ }
