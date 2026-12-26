@@ -317,9 +317,10 @@ def packets(pi):
     send = lambda *what: subprocess.run(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/packets.py", *what], text=True,
                                         capture_output=True)
     memory = pi.used()
-    r, after = send("echo"), pi.used()
-    pi.say(r.stdout.startswith("ok ") and after < memory + 4000,
-           f"memory: {memory} KB before 10000 echo requests of an unknown kind, {after} KB after")
+    for kind, what in ("echo", "echo requests of an unknown kind"), ("type0", "frames of type 0"):
+        r, after = send(kind), pi.used()
+        pi.say(r.stdout.startswith("ok ") and after < memory + 4000, f"memory: {memory} KB before 10000 {what}, {after} KB after")
+        memory = after
     r = send()
     for line in (r.stdout + r.stderr).splitlines() or ["no nothing was tried"]:
         pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
@@ -352,6 +353,15 @@ rm -f /tmp/leases; exec "${a[@]/10.0.2.15,10.0.2.50/10.0.2.60,10.0.2.70}"
     time.sleep(8)                                              # some more questions that nobody can carry
     starts = pi.count("rpi-vnc-baremetal on a")
     pi.say(starts == 1, f"the name server is in another network, and there is no gateway: the program started {starts} time{'s' * (starts != 1)}")
+
+    pi.again("server = screen.example", "address =", "dns =")
+    room("pkill -x dnsmasq")
+    r = subprocess.Popen(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/packets.py", "dhcp"], text=True, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT)
+    pi.run("power", "on")
+    for line in r.communicate()[0].splitlines() or ["no nothing was tried"]:
+        pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
+    (PROOF / "dhcp.log").write_text(pi.log())
 
 
 def late(pi):                                                  # a Pi that has been on for long
