@@ -49,18 +49,23 @@ static int find(const char *host, struct found *list, int max)                  
     uint8_t *packet = new uint8_t[1600];
     CSocket socket(net, IPPROTO_UDP);
     int count = 0;
+    size_t old = 0;                                            // length of the last question
+    int more = 0;                                              // how many we have asked without waiting
     for (uint32_t start = now(), asked = start - 1000; f && now() - start < 1200 && !(host && count);) {
-        if (now() - asked >= 300) {                            // again: a packet may get lost, and an answer may lead to a question
-            size_t n = find_question(f, packet, 1400);
+        size_t n = find_question(f, packet, 1400);
+        bool other = n != old && more < 3;                     // an answer has led to another question: at once
+        if (other || now() - asked >= 300) {                   // and the same one again, as a packet may get lost
             if (n) socket.SendTo(packet, n, MSG_DONTWAIT, CIPAddress(everybody), FIND_PORT);
             socket.SetOptionReceiveTimeout(50000);
+            more = other ? more + 1 : 0;
             asked = now();
+            old = n;
         }
         CIPAddress from;
         u16 port;
-        int n = socket.ReceiveFrom(packet, 1600, 0, &from, &port);
-        if (n <= 0 || port != FIND_PORT) continue;             // nobody else may answer such questions
-        find_answer(f, packet, n, from.Get());
+        int got = socket.ReceiveFrom(packet, 1600, 0, &from, &port);
+        if (got <= 0 || port != FIND_PORT) continue;           // nobody else may answer such questions
+        find_answer(f, packet, got, from.Get());
         count = find_result(f, list, max);
     }
     delete[] packet;

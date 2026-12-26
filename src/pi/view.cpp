@@ -193,8 +193,9 @@ static bool log_in(void)                                       // false: no conn
         if (rfb_start(&vnc, &host, conf.user, conf.password)) return true;
         since = waiting_since;
         net_close();
-        if (vnc.refused) retry = now() + 30000;                // many servers lock out who tries too often
-        else retry = now() + 2000;
+        bool silent = vnc.refused && stop;                     // it has the password, and said nothing until our patience was over
+        if (silent) text(vnc.error, sizeof vnc.error, "The server got the password, but gives no answer");
+        retry = now() + (vnc.refused && !silent ? 30000 : 2000);       // many servers lock out who tries too often
     }
     if (why || *vnc.error) text(reason, sizeof reason, "%s", why ? why : vnc.error);
     else text(reason, sizeof reason, "It does not speak VNC with us: %s", stop ? stop : "it closed the connection");

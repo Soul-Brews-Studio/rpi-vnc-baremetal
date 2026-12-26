@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Repeats the tests of the README on new SD cards and writes what happened to proof/. Takes about 5 minutes and 6 GB of memory.
+"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 3 minutes and 1 GB of memory.
 
   ./prove            everything: first the start times with one Pi alone, then the other cases, six Pis side by side
   ./prove start | server | sizes | cable | login | names | usb | mistake | hang | again      only these parts
 
-It ends with 0 only if every line of proof/results.txt says ok.
+It ends with 0 only if every line of results.txt says ok. The page "What was tested" in the wiki shows the last complete run.
 """
 import json, os, pathlib, re, shutil, subprocess, sys, threading, time, traceback
 
 LAB = pathlib.Path(__file__).resolve().parent
-PROOF, RUNS = LAB / "proof", pathlib.Path(os.environ.get("RPI_VNC_WORK", LAB / ".work")) / "runs"
+WORK = pathlib.Path(os.environ.get("RPI_VNC_WORK", LAB / ".work"))
+PROOF, RUNS = WORK / "proof", WORK / "runs"
 HELLO = "Shift_L h e l l o space p i minus 7".split()
 results, printing = {}, threading.Lock()
 
@@ -66,14 +67,16 @@ class Pi:
         self.run("shot", PROOF / f"{name}.png")
 
     def message(self, name, words, what="the screen says why there is no picture"):    # a picture of the waiting screen, and that it says these words
-        self.wait("message on the screen", rf"on the screen: .*{re.escape(words)}", 5)
-        said = re.findall(r"on the screen: (.*)", self.log())
+        end, said = time.time() + 5, ""
+        while words not in said and time.time() < end:         # its line comes a moment after the one with the reason
+            time.sleep(0.05)
+            said = ([""] + re.findall(r"on the screen: (.*)", self.log()))[-1]
         self.shot(name)
         seen = self.exec("""/usr/bin/python3 -I -c 'from PIL import Image
 i = Image.open("/pi/shown.png").convert("RGB"); d = list(i.getdata())
 print(i.getpixel((5, 5)) == (16, 21, 28), d.count((255, 255, 255)) > 500, d.count((0x9f, 0xb3, 0xc8)) > 1000)'""").strip()
-        good = seen == "True True True" and words in said[-1]
-        self.say(good, f"{what}: \"{words}\", proof/{name}.png" + ("" if good else f"; last: {said[-1]}, {seen}"))
+        good = seen == "True True True" and words in said
+        self.say(good, f"{what}: \"{words}\", proof/{name}.png" + ("" if good else f"; last: {said}, {seen}"))
 
     def back(self, what, repair, seconds=60):                  # repair something, and wait for the picture
         before, start = len(self.pictures()), time.time()
@@ -183,14 +186,14 @@ def hostile(pi):
     memory = pi.used()
     pi.run("server", "hostile")
     refused = {"a screen of 0x0": "has no size", "one of 65535x65535": "too large", "a picture outside of its screen": "draws outside",
-               "a picture of a kind that we did not ask for": "did not ask for", "50 MB of zeros in 50 KB": "damaged",
-               "a picture that never ends": "stopped answering"}
+               "a picture of a kind that we did not ask for": "did not ask for", "20 MB of zeros in 20 KB": "damaged",
+               "a picture that never ends": "longer than it can be"}
     try:
         for what, words in refused.items():
             pi.wait(f"refusal of {what}", words, 60)
         pi.wait("second round", "has no size", 60, pi.count("has no size"))
     finally:
-        said = dict.fromkeys(re.findall(r"(?:no picture: [^:]*:\d+: |ended after \d+ s: )(.*)", pi.log()))
+        said = dict.fromkeys(re.findall(r"(?:no picture: .*?:\d+\)?: |ended after \d+ s: )(.*)", pi.log()))
         pi.say(pi.count("rpi-vnc-baremetal on a") == 1, f"a hostile server is refused, and the program goes on. It said: {'; '.join(said)}")
     pi.run("server", "flood")
     pi.wait("end of the flood", "does not listen to us", 60, 1)
@@ -302,6 +305,12 @@ def login(pi):
     pi.run("power", "on")
     pi.wait("message", "wants a password")
     pi.say(True, f"no password: \"{re.findall('no picture: .*?: (.*)', pi.log())[-1]}\"")
+    pi.again("password = secret7")
+    pi.run("server", "silent")
+    pi.run("power", "on")
+    pi.wait("message", "got the password, but gives no answer")
+    pi.back("a server that gets the password and never answers (the password is not blamed), then a good one",
+            lambda: pi.run("server", "password", "secret7"), 10)
 
     pi.run("power", "off")
     pi.run("server", "account", "anna", "correct horse battery")
@@ -345,10 +354,11 @@ def usb(pi):
     pi.say(english == ["a"] and "Thai_fofan" in thai, f"keyboard = us,th: the key A gives {' '.join(english)}, and after Alt+Shift: {' '.join(thai)}")
     pi.run("press", "alt-shift")
 
-    seen = pi.events(lambda: (pi.run("point", 200, 300), pi.run("click", "left"), pi.run("click", "right"), pi.run("click", "up"), pi.run("point", 1279, 719)))
-    places = re.findall(r"\((ButtonPress|RawButtonPress)\)\n(?:(?!EVENT).*\n)*? *detail: (\d+)", seen)
-    where = pi.exec("/usr/bin/python3 -I -c 'import tkinter; print(*tkinter.Tk().winfo_pointerxy())'").strip()
-    buttons = [n for kind, n in places if kind == "RawButtonPress"]
+    def pointer(*does):                                        # the buttons that the server gets meanwhile, and where its pointer is then
+        seen = pi.events(lambda: [pi.run(*d) for d in does])
+        return re.findall(r"\(RawButtonPress\)\n(?:(?!EVENT).*\n)*? *detail: (\d+)", seen), \
+            pi.exec("/usr/bin/python3 -I -c 'import tkinter; print(*tkinter.Tk().winfo_pointerxy())'").strip()
+    buttons, where = pointer(("point", 200, 300), ("click", "left"), ("click", "right"), ("click", "up"), ("point", 1279, 719))
     pi.say(buttons == ["1", "3", "4"], f"tablet: left, right and wheel up; the server got the buttons {' '.join(buttons)}")
     pi.say(where == "1279 719", f"tablet in the last corner of the monitor, 1279 719: the server's pointer is at {where}")
 
@@ -367,6 +377,8 @@ def usb(pi):
     pi.run("unplug", "tablet")
     pi.run("plug", "mouse")
     pi.wait("mouse", r"input: .*\(mouse\)", 10)
+    buttons, where = pointer(("move", -300, -100), ("click", "left"), ("click", "down"))
+    pi.say(buttons == ["1", "5"] and where == "979 619", f"mouse in the tablet's place, 300 to the left and 100 up, left and wheel down: the pointer is at {where}, buttons {' '.join(buttons)}")
     (PROOF / "usb.log").write_text(pi.log())
 
 
@@ -405,8 +417,8 @@ def again(pi):
     early = pi.used()
     pi.wait("end of 60 connections", "ended after", 150, 60)
     pi.back("after 60 connections that the server ends", lambda: pi.run("server", "start"))
-    late = pi.used()
-    pi.say(late <= early, f"memory: {early} KB after 20 connections, {late} KB after {pi.count('connected to')}")
+    late = pi.used()                                           # it counts what was ever in use at the same time, so it can only grow, by a peak
+    pi.say(late < early + 16, f"memory: {early} KB after 20 connections, {late} KB after {pi.count('connected to')}")
 
 
 PARTS = {"start": (start, 6200), "server": (server, 6210), "hostile": (hostile, 6220), "sizes": (sizes, 6230), "cable": (cable, 6240), "login": (login, 6250),

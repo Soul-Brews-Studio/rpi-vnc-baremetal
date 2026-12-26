@@ -1,13 +1,14 @@
-"""hostileserver.py hostile | flood | flap: a VNC server that means harm, or has a fault.
+"""hostileserver.py hostile | flood | flap | silent: a VNC server that means harm, or has a fault.
 hostile: in turn, one connection each: a screen of 0x0; one of 65535x65535; a picture that lies outside of its screen; one in an encoding
          that the viewer never asked for (TRLE); one that is made of zeros only and unpacks to far more than it says; one that never ends.
 flood:   it sends small pictures as fast as it can, and never reads what the viewer says, so that all of it has to wait somewhere.
-flap:    it hangs up after every first picture."""
+flap:    it hangs up after every first picture.
+silent:  it wants a password, gets one, and never says whether it is right."""
 import itertools, socket, struct, sys, threading, time, zlib
 
 rectangle = lambda x, y, w, h, encoding: struct.pack(">HHHHi", x, y, w, h, encoding)
 update = lambda *rectangles: struct.pack(">BxH", 0, len(rectangles)) + b"".join(rectangles)
-zeros = zlib.compress(bytes(50_000_000), 9)                     # 50 MB in 50 KB
+zeros = zlib.compress(bytes(20_000_000), 9)                     # 20 MB in 20 KB: just short enough for a picture of 64x64
 turns = itertools.count()
 HARM = [
     ((0, 0), b""),
@@ -25,6 +26,12 @@ def serve(s, turn):
     f = s.makefile("rb")
     s.sendall(b"RFB 003.008\n")
     f.read(12)
+    if kind == "silent":
+        s.sendall(b"\1\2")
+        f.read(1)
+        s.sendall(bytes(16))
+        f.read(16)
+        return f.read(1)                                        # nothing more comes until the viewer hangs up
     s.sendall(b"\1\1")
     f.read(1)
     s.sendall(b"\0\0\0\0")

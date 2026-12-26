@@ -328,7 +328,8 @@ static void test_deaf_server(void)                             // each of our me
     int good = 0;
     for (int i = 1; i <= 8; i++) {
         s.deaf = i;
-        good += play(TEXT(says), "", "secret") == (i == 8) && !s.r.ready && !s.r.refused && !*s.r.error;
+        bool in = play(TEXT(says), "", "secret");
+        good += in == (i == 8) && !s.r.ready && !s.r.refused && !*s.r.error && (in || !s.r.zrle);
         end();
     }
     same_number("when nothing gets through any more it is over, and there is nothing to say about it", good, 8);
@@ -425,8 +426,9 @@ static void test_messages(void)
     same_number("a pixel is blue, green, red and anything", s.px[300 * 200 - 1], 0x112233);
     same_number("the end of each answer is told", s.updates, 2);
     s.heard_size = 0;
-    rfb_key(&s.r, 0x1000e01, true), rfb_key(&s.r, 'a', false);
-    same_bytes("keys", s.heard, s.heard_size, TEXT("\4\1\0\0\1\0\x0e\1" "\4\0\0\0\0\0\0\x61"));
+    rfb_key(&s.r, 0x1000e01, true), rfb_key(&s.r, 'a', false), rfb_key(&s.r, 0xfe20, true);
+    same_bytes("keys, and Shift+Tab is a Tab", s.heard, s.heard_size,
+               TEXT("\4\1\0\0\1\0\x0e\1" "\4\0\0\0\0\0\0\x61" "\4\1\0\0\0\0\xff\x09"));
     s.heard_size = 0;
     rfb_pointer(&s.r, 259, 17, 1 | 16), rfb_pointer(&s.r, -5, 200, 0), rfb_pointer(&s.r, 300, -1, 128);
     same_bytes("the mouse, inside of the screen", s.heard, s.heard_size,
@@ -672,6 +674,7 @@ static void test_tiles(void)                                   // rectangles of 
 #define PALETTE "Its picture uses a colour that is not in the palette"
 #define KIND "Its picture has a tile of a kind that does not exist"
 #define RUN "Its picture has a run that is longer than the tile"
+#define LONGER "Its picture is longer than it can be"
 
 static void test_bad_tiles(void)
 {
@@ -718,13 +721,20 @@ static void test_bad_tiles(void)
     same_text("a bad tile: not packed by zlib", s.r.error, "Its picture is damaged");
     end();
 
-    say_hello(4, 2);
-    say_update(1);
-    say_rectangle(0, 0, 4, 2, 16);
-    say(TEXT("\xff\xff\xff\xff"));                             // 4 GB
-    play(words.b, words.n, "", "");
-    same_number("a picture that never comes", *s.r.error || s.updates, 0);
-    end();
+    static const struct { int w, h; uint32_t length; const char *error; } lengths[] = {
+        { 4, 2, 1540, "" }, { 4, 2, 1541, LONGER }, { 4, 2, 0xffffffff, LONGER },
+        { 0, 2, 1000, "" }, { 0, 2, 1001, LONGER }, { 65, 64, 22800, "" }, { 65, 64, 22801, LONGER },
+    };
+    for (size_t i = 0; i < sizeof lengths / sizeof *lengths; i++) {
+        say_hello(65, 64);
+        say_update(1);
+        say_rectangle(0, 0, lengths[i].w, lengths[i].h, 16);
+        say32(lengths[i].length);                              // ... and then it does not come
+        play(words.b, words.n, "", "");
+        snprintf(what, sizeof what, "%dx%d pixels in %u bytes", lengths[i].w, lengths[i].h, lengths[i].length);
+        same_text(what, s.updates ? "it takes them" : s.r.error, lengths[i].error);
+        end();
+    }
 }
 
 static void test_rest(void)                                    // whatever follows the last tile: the next rectangle is right
@@ -953,15 +963,16 @@ static int speed(const char *file)
     return 0;
 }
 
-int main(int count, char **args)
+int main(int argc, char **argv)
 {
     static void (*const tests[])(void) = {
         test_logins, test_account, test_deaf_server, test_sizes, test_names, test_messages, test_mistakes, test_copy,
-        test_new_size, test_run_lengths, test_full_memory, test_tiles, test_bad_tiles, test_rest, test_conversation, test_recordings
+        test_new_size, test_run_lengths, test_full_memory, test_tiles, test_bad_tiles, test_rest, test_conversation,
+        test_recordings
     };
-    if (count == 7 && !strcmp(args[1], "live")) return live(args + 2);
-    if (count == 3 && !strcmp(args[1], "speed")) return speed(args[2]);
-    if (count == 2) seeds = args[1];
+    if (argc == 7 && !strcmp(argv[1], "live")) return live(argv + 2);
+    if (argc == 3 && !strcmp(argv[1], "speed")) return speed(argv[2]);
+    if (argc == 2) seeds = argv[1];
     for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) tests[i]();
     deflateEnd(&zip);
     return failed;

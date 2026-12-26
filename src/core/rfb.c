@@ -130,7 +130,7 @@ static bool send_account(struct rfb *r, const char *user, const char *password)
     uint8_t head[4];                                           // the generator, and the length of the other numbers
     if (!get(r, head, 4)) return false;
     size_t size = get16(head + 2);
-    if (size < 64 || size > 512) return fail(r, STRANGE "its key has %zu bytes", size);
+    if (size < 64 || size > 256) return fail(r, STRANGE "its key has %zu bytes", size);            // a Mac: 128
     uint8_t *login = malloc(128 + 4 * size);
     if (!login) return fail(r, "There is not enough memory to log in");
     uint8_t *public_key = login + 128, *prime = public_key + size, *server_key = prime + size, *secret = server_key + size;
@@ -329,6 +329,7 @@ bool rfb_ask(struct rfb *r, bool only_changes, struct rect area)
 bool rfb_key(struct rfb *r, uint32_t keysym, bool down)
 {
     uint8_t m[8] = { 4, down };
+    if (keysym == 0xfe20) keysym = 0xff09;                     // Shift+Tab goes out as Tab, the server knows about Shift (RFC 6143, 7.5.4)
     put16(m + 4, keysym >> 16);
     put16(m + 6, keysym);
     return r->ready && put(r, m, sizeof m);

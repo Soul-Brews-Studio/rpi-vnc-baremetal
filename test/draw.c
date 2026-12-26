@@ -68,8 +68,8 @@ static void panel(int w, int h, struct rect at, uint32_t wanted, const char *nam
     free(c.px);
 }
 
-// The CRC-32s are those of proof/virt-no-cable.png, pi3-mistake-in-vnc-txt.png and pi3-panel.png in the version for Linux: what
-// an emulated Pi had on its monitor there. Of the third one only the panel, which is all that we draw.
+// The CRC-32s are those of virt-no-cable.png, pi3-mistake-in-vnc-txt.png and pi3-panel.png in the wiki of rpi-vnc-boot: what an
+// emulated Pi had on its monitor there. Of the third one only the panel, which is all that we draw.
 static void as_on_linux(void)
 {
     message(1280, 720, 0x82b38196, "a message as on Linux", "No network cable",

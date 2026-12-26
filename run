@@ -15,6 +15,7 @@
   run server picture N | clock | desktop      what the test computer shows; desktop: windows to try keyboard and mouse in
   run server password WORD | account NAME WORD      it wants a password now, or an account like a Mac
   run server hostile | flood | flap           one that tries to break the viewer; flap: hangs up after every first picture
+  run server silent                           it wants a password, and never says whether it is right
   run server size                             a screen that becomes smaller while it is shown
   run server 4k | broken                      a large screen, sent as a Mac does; broken: hangs up in the middle of every first picture
   run server real HOST [PORT]                 a real computer in its place (its password: run set)
@@ -196,7 +197,7 @@ def server(what, *rest):
         return inside("/lab/tools/testserver.sh", what, time.localtime().tm_gmtoff, detach=True)
     if what == "picture":
         return inside("/lab/tools/testserver.sh", "picture", rest[0] if rest else random.randint(100, 999))
-    if what not in ("stop", "start", "real", "password", "account", "4k", "broken", "size", "hostile", "flood", "flap") or \
+    if what not in ("stop", "start", "real", "password", "account", "4k", "broken", "size", "hostile", "flood", "flap", "silent") or \
             len(rest) < {"real": 1, "password": 1, "account": 2}.get(what, 0):
         sys.exit(__doc__)
     inside("/lab/tools/testserver.sh", "stop")
@@ -218,7 +219,7 @@ def server(what, *rest):
         inside("sh", "-c", 'exec /usr/bin/python3 -I /lab/tools/accountserver.py "$@" > /pi/account.log 2>&1', "sh", *rest[:2], detach=True)
     elif what in ("4k", "broken"):
         python("largeserver", what)
-    elif what in ("hostile", "flood", "flap"):
+    elif what in ("hostile", "flood", "flap", "silent"):
         python("hostileserver", what)
     elif what == "size":
         python("sizeserver")

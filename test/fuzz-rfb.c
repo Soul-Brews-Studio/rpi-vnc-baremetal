@@ -27,7 +27,7 @@ static bool hear(void *ctx, const void *from, size_t n)        // whole messages
 {
     struct server *s = ctx;
     const uint8_t *m = from;
-    if (!s->r.ready) MUST(n == 12 || n == 1 || n == 16 || (n >= 128 + 64 && n <= 128 + 512) || n == 20 || n == 24);
+    if (!s->r.ready) MUST(n == 12 || n == 1 || n == 16 || (n >= 128 + 64 && n <= 128 + 256) || n == 20 || n == 24);
     else if (*m == 3) MUST(n == 10 && get16(m + 2) + get16(m + 6) <= s->w && get16(m + 4) + get16(m + 8) <= s->h);
     else if (*m == 4) MUST(n == 8);
     else MUST(*m == 5 && n == 6 && get16(m + 2) < s->w && get16(m + 4) < s->h);
@@ -51,6 +51,22 @@ static bool speak(void *ctx, void *to, size_t n)
     s->says += n;
     s->left -= n;
     return true;
+}
+
+// In place of auth.c, whose arithmetic would take nearly all of the time here. It has a fuzzer of its own
+void vnc_response(const char *password, const uint8_t challenge[16], uint8_t response[16])
+{
+    MUST(*password);
+    memcpy(response, challenge, 16);
+}
+
+bool apple_response(const char *user, const char *password, const uint8_t generator[2], const uint8_t *prime,
+                    const uint8_t *server_key, size_t size, const uint8_t *secret, uint8_t login[128], uint8_t *public_key)
+{
+    MUST(*user && *password && size >= 64 && size <= 256);
+    memset(login, generator[0] ^ generator[1], 128);
+    for (size_t i = 0; i < size; i++) public_key[i] = prime[i] ^ server_key[i] ^ secret[i];
+    return prime[size - 1] & 1;
 }
 
 static void no_dice(void *ctx, void *to, size_t n) { (void)ctx; memset(to, 0x5a, n); }
@@ -201,6 +217,7 @@ static void rectangle(int w, int h, const uint8_t *data, size_t n)             /
     }
 
     uint8_t *packed = pack(data, n, &s.left);
+    if (s.left - 4 > 1000u + 500 * ((w + 63) / 64) * ((h + 63) / 64) + 5 * w * h) wanted_why = "Its picture is longer than it can be";
     struct zrle *z = zrle_new();
     s.says = packed;
     bool good = zrle_draw(z, &host, s.px, s.w, r, &why);

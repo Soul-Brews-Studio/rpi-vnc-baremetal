@@ -41,8 +41,9 @@ void settings_read(struct settings *s, const char *file, size_t size);          
 // ---- auth.c: how a VNC server checks a password
 
 void vnc_response(const char *password, const uint8_t challenge[16], uint8_t response[16]);     // security type 2
-// Security type 30, the account of a Mac. "size" is the length of the server's numbers in bytes (128 today; 64 to 512 is taken).
-// secret: "size" random bytes. login: 128 bytes to send, then "size" bytes of our public key. false: these numbers are no key exchange.
+// Security type 30, the account of a Mac. "size" is the length of the server's numbers in bytes: 128 today; 64 to 512 is taken, but 512
+// take a Pi more than a second. secret: "size" random bytes. login: 128 bytes to send, then "size" bytes of our public key; they must
+// not overlap what goes in. Names and passwords end after 63 characters. false: these numbers are no key exchange.
 bool apple_response(const char *user, const char *password, const uint8_t generator[2], const uint8_t *prime, const uint8_t *server_key,
                     size_t size, const uint8_t *secret, uint8_t login[128], uint8_t *public_key);
 // The pieces, for the tests
@@ -127,7 +128,8 @@ struct found { char name[64]; uint8_t address[4]; int port; };                  
 struct finder;                      // collects what comes in, in any order and in several packets
 struct finder *find_new(const char *host);                 // host: "NAME.local" or NULL for VNC servers
 void find_free(struct finder *f);
-size_t find_question(const struct finder *f, uint8_t *packet, size_t size);                        // what to send now: it asks for what is still missing
+// What to send now: it asks for what is still missing. Never more than 272 bytes; 0: there is nothing to ask
+size_t find_question(const struct finder *f, uint8_t *packet, size_t size);
 void find_answer(struct finder *f, const uint8_t *packet, size_t n, const uint8_t from[4]);
 int find_result(const struct finder *f, struct found *list, int max);                              // sorted by name; only complete ones
 bool find_same_name(const char *a, const char *b);         // a Mac calls itself "Anna’s Mac"; people type "anna's mac"

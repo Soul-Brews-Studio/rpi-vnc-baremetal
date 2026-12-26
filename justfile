@@ -60,7 +60,7 @@ rm:
 test seconds="20":
     ./build test "$@"
 
-# every case in the README again, on new cards; writes proof/ (or only some parts: just prove start login)
+# every case again, on new cards; writes .work/proof/ (or only some parts: just prove start login)
 prove *parts:
     ./prove "$@"
 

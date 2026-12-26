@@ -202,11 +202,22 @@ static const char *draw(struct zrle *z, struct tile t)
     return kind <= 4 ? packed(z, t, palette, colours, 2) : packed(z, t, palette, colours, 4);
 }
 
+// The most bytes that make sense: every pixel is a run of its own, every tile has a palette, and zlib makes all of it an eighth longer
+static uint64_t longest(struct rect r)
+{
+    uint64_t tiles = (uint64_t)((r.w + TILE - 1) / TILE) * ((r.h + TILE - 1) / TILE);
+    return 1000 + 500 * tiles + 5 * (uint64_t)r.w * r.h;
+}
+
 bool zrle_draw(struct zrle *z, const struct rfb_host *host, uint32_t *px, int w, struct rect r, const char **why)
 {
     uint8_t length[4];
     if (!host->read(host->ctx, length, 4)) return false;
     z->unread = (uint32_t)length[0] << 24 | length[1] << 16 | length[2] << 8 | length[3];
+    if (z->unread > longest(r)) {                              // it would hold us for hours, and nothing would look wrong
+        *why = "Its picture is longer than it can be";
+        return false;
+    }
     z->dry = false;
     z->from = z->end = z->out;
     for (int y = 0; r.w && y < r.h; y += TILE) {

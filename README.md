@@ -3,15 +3,12 @@
 A Raspberry Pi 4 that shows the screen of another computer, and nothing else. There is no Linux on it, and no other operating system: one
 program of about 600 KB drives the network port, the monitor and the USB ports itself.
 
-It does the same job as [rpi-vnc-boot](https://github.com/Soul-Brews-Studio/rpi-vnc-boot), which does it with Raspberry Pi OS.
+![The remote screen on the emulated Pi, with a panel for CPU, memory and network](https://raw.githubusercontent.com/wiki/Soul-Brews-Studio/rpi-vnc-baremetal/proof/panel.png)
 
-**It has only run on an emulated Raspberry Pi 4 Model B (QEMU).** Nobody has tried it on a real one yet.
+**It has only run on an emulated Raspberry Pi 4 Model B (QEMU).** Nobody has tried it on a real one yet, and nobody has reviewed the code
+independently. [What was tested, with pictures and logs](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-was-tested)
 
-| The remote screen, and our panel (Ctrl+Alt+S) | No network cable |
-|---|---|
-| ![Test picture with a panel for CPU, RAM and network](proof/panel.png) | ![The words: No network cable. Plug a cable into the Ethernet port](proof/no-cable.png) |
-
-| | this one | rpi-vnc-boot |
+| | this one | [rpi-vnc-boot](https://github.com/Soul-Brews-Studio/rpi-vnc-boot) |
 |---|---|---|
 | Under the viewer | nothing: [Circle](https://github.com/rsta2/circle), a C++ library, is part of the program | Raspberry Pi OS Lite, 64 bit |
 | Remote picture after power-on, in the emulator (Pi 4) | 2 to 5 seconds | 31 to 40 seconds |
@@ -46,15 +43,13 @@ behind the Pi there is no such link unless you ask for it.
 2. The other computer needs a VNC server. On a Mac: System Settings, General, Sharing, Screen Sharing.
 3. Open `vnc.txt` on the card and fill in what you need. For a Mac that is its user name and password. [card/vnc.txt](card/vnc.txt) explains
    each line.
-4. Card, monitor and network cable into the Pi 4, then the power.
+4. Card and network cable into the Pi 4, the monitor into the socket marked HDMI0 (next to the power socket), then the power.
 
-When the monitor stays black, [this list](docs/how-a-pi-4-starts.md#when-nothing-appears-on-the-monitor) says what the green light means.
+The monitor shows a message until the picture is there.
+[When it stays black, or says why there is no picture](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/When-it-does-not-work)
 
-## Keys
-
-- **Ctrl+Alt+S** shows and hides the panel. The other computer does not get it.
-- With two layouts, like `keyboard = us,th`, **Alt+Shift** changes between them. Where the right Alt key is AltGr, use the left one.
-- Everything else goes to the other computer, unless `view_only = yes`.
+**Keys:** Ctrl+Alt+S shows and hides the panel. With two layouts, like `keyboard = us,th`, Alt+Shift changes between them; where the right
+Alt key is AltGr, use the left one. Everything else goes to the other computer, unless `view_only = yes`.
 
 ## Not encrypted
 
@@ -82,22 +77,13 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [src/core/scale.c](src/core/scale.c), [draw.c](src/core/draw.c), [waiting.c](src/core/waiting.c) | fits the picture to the monitor; letters; the words while there is no picture |
 | [patches/circle.patch](patches/circle.patch), [tools/qemu.patch](tools/qemu.patch) | what we corrected in Circle and in QEMU |
 
-`src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `keymaps.c` and `font.c` are made by
-scripts in [tools/](tools/). How a Pi 4 gets from the power switch to our program: [docs/how-a-pi-4-starts.md](docs/how-a-pi-4-starts.md).
+`src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
+new emulated Pis, about 60 cases in three minutes. `keymaps.c` and `font.c` are made by scripts in [tools/](tools/).
 
-## What is tested
-
-`just prove` starts new emulated Pis and tries about 60 cases: every pixel of the picture, logins, several sizes of screen and monitor,
-keyboard, tablet, cable out and in, a server that stops, hangs, restarts or means harm, a dead network, mistakes in `vnc.txt`, 60
-connections one after the other, and a program that hangs (the watchdog starts the Pi again).
-
-**One case still fails:** a hostile server that sends a picture without an end is not refused. The Pi goes on, but shows "Its first
-picture is on the way" for as long as that server likes.
-
-**Not proven**
-- Anything on a real Pi: the firmware reading this card, the monitor, the Ethernet port, USB devices other than QEMU's, the speed.
-- A real Mac. Its login was compared with four other programs and with the documents, but no Mac was asked.
-- A mouse (the tests use a tablet, which points at a place), and touchscreens.
+Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki):
+[how a Pi 4 starts](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/How-a-Pi-4-starts),
+[why it is built this way](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/Why-it-is-built-this-way),
+[what we changed in Circle and QEMU](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-we-changed-in-Circle-and-QEMU).
 
 ## Licence
 
