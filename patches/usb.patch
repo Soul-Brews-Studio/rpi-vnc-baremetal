@@ -523,7 +523,7 @@ index 612e46b..e7fa2d6 100644
  {
  #ifdef NO_BUSY_WAIT
 diff --git a/lib/usb/usbstandardhub.cpp b/lib/usb/usbstandardhub.cpp
-index c69b30a..980cc8e 100644
+index c69b30a..ebce7f7 100644
 --- a/lib/usb/usbstandardhub.cpp
 +++ b/lib/usb/usbstandardhub.cpp
 @@ -26,6 +26,7 @@
@@ -573,7 +573,43 @@ index c69b30a..980cc8e 100644
  
  	delete m_pDevice[nPortIndex];
  	m_pDevice[nPortIndex] = 0;
-@@ -310,7 +314,6 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -285,11 +289,15 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+ 	}
+ 
+ 	// now detect devices, reset and initialize them
++	boolean bSilent = FALSE;	// the hub does not answer at all: do not wait 3 seconds for each port
+ 	for (unsigned nPort = 0; nPort < m_nPorts; nPort++)
+ 	{
+ 		if (m_pDevice[nPort] != 0)
+ 		{
+-			m_pDevice[nPort]->ReScanDevices ();
++			if (!bSilent)
++			{
++				m_pDevice[nPort]->ReScanDevices ();
++			}
+ 
+ 			continue;
+ 		}
+@@ -300,17 +308,24 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+ 			assert (m_pStatus[nPort] != 0);
+ 		}
+ 
++		if (bSilent)
++		{
++			continue;
++		}
++
++		unsigned nStartTicks = CTimer::Get ()->GetTicks ();
+ 		if (pHost->ControlMessage (pEndpoint0,
+ 			REQUEST_IN | REQUEST_CLASS | REQUEST_TO_OTHER,
+ 			GET_STATUS, 0, nPort+1, m_pStatus[nPort], 4) != 4)
+ 		{
+ 			CLogger::Get ()->Write (FromHub, LogError,
+ 						"Cannot get status of port %u", nPort+1);
+-		
++
++			bSilent = CTimer::Get ()->GetTicks () - nStartTicks >= 2*HZ;
++
  			continue;
  		}
  
@@ -581,7 +617,7 @@ index c69b30a..980cc8e 100644
  		if (!(m_pStatus[nPort]->wPortStatus & PORT_CONNECTION__MASK))
  		{
  			continue;
-@@ -354,7 +357,7 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -354,7 +369,7 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  			CLogger::Get ()->Write (FromHub, LogError,
  						"Over-current condition on port %u", nPort+1);
  
@@ -590,7 +626,7 @@ index c69b30a..980cc8e 100644
  		}
  
  		TUSBSpeed Speed = USBSpeedUnknown;
-@@ -446,14 +449,12 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -446,14 +461,12 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  
  		delete pHubStatus;
  
@@ -606,7 +642,7 @@ index c69b30a..980cc8e 100644
  	for (unsigned nPort = 0; nPort < m_nPorts; nPort++)
  	{
  		if (pHost->ControlMessage (pEndpoint0,
-@@ -471,12 +472,10 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -471,12 +484,10 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  
  			CLogger::Get ()->Write (FromHub, LogError,
  						"Over-current condition on port %u", nPort+1);
@@ -620,7 +656,7 @@ index c69b30a..980cc8e 100644
  }
  
  boolean CUSBStandardHub::StartStatusChangeRequest (void)
-@@ -489,13 +488,32 @@ boolean CUSBStandardHub::StartStatusChangeRequest (void)
+@@ -489,13 +500,32 @@ boolean CUSBStandardHub::StartStatusChangeRequest (void)
  		m_pStatusChangeBuffer = new u8[nBufSize];
  		assert (m_pStatusChangeBuffer != 0);
  	}
@@ -654,7 +690,7 @@ index c69b30a..980cc8e 100644
  }
  
  void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
-@@ -504,9 +522,16 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
+@@ -504,9 +534,16 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
  
  	if (pURB->GetStatus () != 0)
  	{
@@ -673,7 +709,7 @@ index c69b30a..980cc8e 100644
  	}
  	else
  	{
-@@ -514,6 +539,10 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
+@@ -514,6 +551,10 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
  		{
  			StartStatusChangeRequest ();
  		}
@@ -684,7 +720,7 @@ index c69b30a..980cc8e 100644
  	}
  
  	delete pURB;
-@@ -527,6 +556,106 @@ void CUSBStandardHub::CompletionStub (CUSBRequest *pURB, void *pParam, void *pCo
+@@ -527,6 +568,106 @@ void CUSBStandardHub::CompletionStub (CUSBRequest *pURB, void *pParam, void *pCo
  	pThis->CompletionRoutine (pURB);
  }
  
@@ -791,7 +827,7 @@ index c69b30a..980cc8e 100644
  void CUSBStandardHub::HandlePortStatusChange (void)
  {
  	assert (m_pStatusChangeBuffer != 0);
-@@ -540,11 +669,15 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -540,11 +681,15 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  	//CLogger::Get ()->Write (FromHub, LogDebug, "Status change (0x%04X)",
  	//			(unsigned) usStatusBitmap);
  
@@ -808,7 +844,7 @@ index c69b30a..980cc8e 100644
  	for (unsigned nPort = 0; nPort < m_nPorts; nPort++)
  	{
  		if (!(usStatusBitmap & (1 << (nPort+1))))
-@@ -556,8 +689,10 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -556,8 +701,10 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  			REQUEST_IN | REQUEST_CLASS | REQUEST_TO_OTHER,
  			GET_STATUS, 0, nPort+1, m_pStatus[nPort], 4) != 4)
  		{
@@ -820,7 +856,7 @@ index c69b30a..980cc8e 100644
  		}
  
  		u16 usChangeStatus = m_pStatus[nPort]->wChangeStatus;
-@@ -565,50 +700,49 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -565,50 +712,49 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  		//CLogger::Get ()->Write (FromHub, LogDebug, "Change status is 0x%04X (port %u)",
  		//			(unsigned) usChangeStatus, nPort+1);
  
@@ -900,7 +936,7 @@ index c69b30a..980cc8e 100644
  				{
  					ReScanDevices ();
  				}
-@@ -626,6 +760,11 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -626,6 +772,11 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  		}
  	}
  

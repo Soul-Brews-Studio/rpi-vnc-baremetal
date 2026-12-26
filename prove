@@ -66,15 +66,14 @@ class Pi:
         return subprocess.run(["docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}", "-e", "DISPLAY=:0", self.name, "bash", "-c", command],
                               text=True, capture_output=True, **kw).stdout
 
-    def qemu(self, *commands):                                 # (command, arguments) for its monitor, all at once, faster than "run" one by one
-        send = "".join(json.dumps({"execute": c, "arguments": a}) + "\n" for c, a in (("qmp_capabilities", {}), *commands))
-        r = subprocess.run(["docker", "exec", "-i", self.name, "/usr/bin/python3", "-I", "-c", """import socket, sys
+    def qemu(self, *commands):                                 # for its monitor, faster than "run" one by one: (command, arguments), or seconds to wait
+        r = subprocess.run(["docker", "exec", "-i", self.name, "/usr/bin/python3", "-I", "-c", """import json, socket, sys, time
 s = socket.socket(socket.AF_UNIX); s.connect("/pi/qmp.sock"); f = s.makefile("rw"); f.readline()
-send = sys.stdin.read(); f.write(send); f.flush(); open_ = send.count("\\n")
-while open_:
-    line = f.readline(); open_ -= line.startswith(('{"return', '{"error'))
-    if not line: sys.exit("it has ended")
-    if line.startswith('{"error'): sys.exit(line)"""], input=send, text=True, capture_output=True)
+for c in json.load(sys.stdin):
+    if not isinstance(c, list): time.sleep(c); continue
+    f.write(json.dumps({"execute": c[0], "arguments": c[1]}) + "\\n"); f.flush(); line = "{}"
+    while not {"return", "error"} & json.loads(line).keys(): line = f.readline() or sys.exit("it has ended")
+    if "error" in json.loads(line): sys.exit(line)"""], input=json.dumps([("qmp_capabilities", {}), *commands]), text=True, capture_output=True)
         if r.returncode:
             raise RuntimeError(f"QEMU: {r.stderr.strip()}")
 
@@ -506,6 +505,15 @@ def usb(pi):
     keys, starts = pi.typed("hub"), pi.count("rpi-vnc-baremetal on a")
     pi.say(keys == list("hub") and starts == 1,
            f"a hub is pulled out with the keyboard in it: the program goes on ({starts} start), and a keyboard at the Pi types: {' '.join(keys)}")
+
+    pi.qemu(("device_add", {"driver": "usb-hub", "id": "hub", "bus": "xhci.0", "port": "1.4"}), .7,       # now the Pi waits for the power of its
+            ("device_del", {"id": "hub"}))                                                              # ports, then it asks each of them
+    pi.run("unplug", "keyboard")
+    pi.wait("end of the keyboard", "Keyboard is gone", 15, gone + 2)
+    pi.run("plug", "keyboard")
+    pi.wait("keyboard", r"input: .*\(keyboard\)", 15, here + 2)
+    keys = pi.typed("hub")
+    pi.say(keys == list("hub"), f"a hub is pulled out while the Pi looks for what is in it: a keyboard that is plugged in next types: {' '.join(keys)}")
     (PROOF / "usb.log").write_text(pi.log())
 
 
