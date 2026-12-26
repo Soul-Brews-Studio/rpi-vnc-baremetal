@@ -236,6 +236,7 @@ static void say_hello_zipped(int w, int h, int level)
 #define WANTS_PASSWORD "The server wants a password; put it into vnc.txt"
 #define WANTS_ACCOUNT "The server wants a user name and a password; put both into vnc.txt"
 #define WRONG "The server does not accept the password in vnc.txt"
+#define THAI "\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01"      /* 30 bytes */
 #define ENCRYPTED "The server insists on encryption, which this version cannot do"
 #define STRANGE "It does not speak VNC with us: "
 
@@ -263,7 +264,17 @@ static const struct login {
     { "no user name for a Mac that takes a password too", TEXT(V38 "\2\x1e\2" CHALLENGE GRANTED), "", "secret",
       TEXT(V38 "\2" SECRET ALL), "" },
     { "encryption or a password", TEXT(V38 "\3\x13\2\x10" CHALLENGE GRANTED), "", "secret", TEXT(V38 "\2" SECRET ALL), "" },
-    { "a wrong password, 3.8", TEXT(V38 "\1\2" CHALLENGE "\0\0\0\1\0\0\0\2No"), "", "secret", TEXT(V38 "\2" SECRET), WRONG },
+    { "a wrong password, 3.8", TEXT(V38 "\1\2" CHALLENGE "\0\0\0\1\0\0\0\2No"), "", "secret", TEXT(V38 "\2" SECRET),
+      WRONG ". It says: No" },
+    { "refused for another reason", TEXT(V38 "\1\2" CHALLENGE "\0\0\0\1\0\0\0\x21" "Connection rejected by local user"), "",
+      "secret", TEXT(V38 "\2" SECRET), WRONG ". It says: Connection rejected by local user" },
+    { "a wrong password, with a reason that is empty", TEXT(V38 "\1\2" CHALLENGE "\0\0\0\1\0\0\0\0"), "", "secret",
+      TEXT(V38 "\2" SECRET), WRONG },
+    { "... that never comes", TEXT(V38 "\1\2" CHALLENGE "\0\0\0\1"), "", "secret", TEXT(V38 "\2" SECRET), WRONG },
+    { "... that ends too early", TEXT(V38 "\1\2" CHALLENGE "\0\0\0\1\0\0\0\3No"), "", "secret", TEXT(V38 "\2" SECRET), WRONG },
+    { "... that is longer than the monitor has room for", TEXT(V38 "\1\2" CHALLENGE "\0\0\0\1\0\0\0\x7b" THAI THAI THAI THAI "end"), "",
+      "secret", TEXT(V38 "\2" SECRET), WRONG ". It says: " THAI THAI "\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01\u0e01" },
+    { "3.7 has no reasons", TEXT(V37 "\1\2" CHALLENGE "\0\0\0\1\0\0\0\2No"), "", "secret", TEXT(V37 "\2" SECRET), WRONG },
     { "a wrong password, 3.3", TEXT(V33 "\0\0\0\2" CHALLENGE "\0\0\0\1"), "", "secret", TEXT(V33 SECRET), WRONG },
     { "a wrong password, and it hangs up", TEXT(V38 "\1\2" CHALLENGE), "", "secret", TEXT(V38 "\2" SECRET), WRONG },
     { "no password", TEXT(V38 "\1\2" CHALLENGE), "", "", TEXT(V38), WANTS_PASSWORD },
@@ -299,10 +310,28 @@ static void test_logins(void)
         s.meddles = i % 2;
         snprintf(what, sizeof what, "login: %s%s", l->what, s.meddles ? ", with other tasks" : "");
         bool in = play(l->says, l->n, l->user, l->password);
-        bool refused = !strcmp(l->error, WRONG) || !strcmp(l->error, WANTS_PASSWORD) || !strcmp(l->error, WANTS_ACCOUNT);
+        bool refused = !strncmp(l->error, WRONG, strlen(WRONG)) || !strcmp(l->error, WANTS_PASSWORD) || !strcmp(l->error, WANTS_ACCOUNT);
         if (in != !*l->error || s.r.refused != refused) same_text(what, in ? "in" : s.r.refused ? "refused" : "failed", "not so");
         else if (strcmp(s.r.error, l->error)) same_text(what, s.r.error, l->error);
         else same_bytes(what, s.heard, s.heard_size, l->hears, l->hears_n);
+        end();
+    }
+}
+
+static void test_answered(void)                                // only a server that said no has answered: not one that fell silent
+{
+    static const struct { const char *what, *says; size_t n; bool answered; } all[] = {
+        { "no, and why", TEXT("\0\0\0\1\0\0\0\2No"), true }, { "no, and then nothing", TEXT("\0\0\0\1"), true },
+        { "half of an answer", TEXT("\0\0\0"), false }, { "nothing", TEXT(""), false }, { "yes", TEXT(GRANTED), false },
+    };
+    for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
+        char what[100];
+        words.n = 0;
+        say(TEXT(V38 "\1\2" CHALLENGE));
+        say(all[i].says, all[i].n);
+        begin(words.b, words.n, "", "secret");
+        snprintf(what, sizeof what, "to the password it says %s: is that an answer", all[i].what);
+        same_number(what, s.r.answered, all[i].answered);
         end();
     }
 }
@@ -966,7 +995,7 @@ static int speed(const char *file)
 int main(int argc, char **argv)
 {
     static void (*const tests[])(void) = {
-        test_logins, test_account, test_deaf_server, test_sizes, test_names, test_messages, test_mistakes, test_copy,
+        test_logins, test_answered, test_account, test_deaf_server, test_sizes, test_names, test_messages, test_mistakes, test_copy,
         test_new_size, test_run_lengths, test_full_memory, test_tiles, test_bad_tiles, test_rest, test_conversation,
         test_recordings
     };

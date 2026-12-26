@@ -72,6 +72,7 @@ struct rfb {
     bool ready;                     // logged in: keys and the mouse may be sent
     bool refused;                   // it wanted a password, and there was none or it was wrong: do not try again at once
     char error[160];                // why it ended, in words for the screen; empty when host->read or write gave up
+    bool answered;                  // ... and it said so itself: that is no server that only fell silent
     struct zrle *zrle;
 };
 bool rfb_start(struct rfb *r, const struct rfb_host *host, const char *user, const char *password);     // logs in, asks for the whole picture

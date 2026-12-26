@@ -177,10 +177,14 @@ static bool log_in(struct rfb *r, const char *user, const char *password)
     if (get(r, word, 4)) {
         if (!get32(word)) return true;
         if (login == NONE) return explain(r);
+        r->answered = true;
     } else if (login == NONE) {
         return false;
     }
-    return refuse(r, "The server does not accept the password in vnc.txt");             // some just hang up instead of saying so
+    char all[sizeof r->error] = "The server does not accept the password in vnc.txt", why[90];
+    if (r->answered && minor == 8 && get_text(r, why, sizeof why) && *why)             // it may be for another reason
+        text(all + strlen(all), sizeof all - strlen(all), ". It says: %s", why);
+    return refuse(r, all);                                     // some just hang up instead of saying so
 }
 
 // ---- pictures
