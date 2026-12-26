@@ -86,6 +86,33 @@ static void buttons(void)
     expect("a button that was down when the monitor changed goes up", "320,240:0");
 }
 
+static void two_devices(void)                                  // down is down, on whichever of them
+{
+    struct mouse m = in_the_middle(1920, 1080);
+    mouse_moved(&m, 0, 0, 1, 0, 0);
+    m.device = 1;
+    mouse_moved(&m, 1, 0, 0, 0, 0);
+    mouse_flush(&m);
+    expect("a second mouse moves, and the first one still holds its button", "960,540:1 961,540:1");
+    mouse_moved(&m, 0, 0, 4, 1, 0);
+    expect("both hold one, and the wheel turns", "961,540:5 961,540:13 961,540:5");
+    mouse_moved(&m, 0, 0, 5, 0, 0);
+    mouse_moved(&m, 0, 0, 0, 0, 0);
+    expect("the second one lets go of all, also of the button that both held", "961,540:1");
+    mouse_moved(&m, 0, 0, 2, 0, 0);
+    mouse_unplugged(&m, 1);
+    expect("it is unplugged with a button down: only that one goes up", "961,540:3 961,540:1");
+    mouse_unplugged(&m, 1);
+    mouse_unplugged(&m, 7);
+    mouse_unplugged(&m, -1);
+    mouse_unplugged(&m, POINTERS);
+    expect("one that held nothing, and ones that do not exist", "");
+    m.device = 0;
+    mouse_moved(&m, 0, 0, 1, 0, 0);
+    mouse_moved(&m, 0, 0, 0, 0, 0);
+    expect("the first one lets go", "961,540:0");
+}
+
 static void wheel(void)
 {
     struct mouse m = in_the_middle(1920, 1080);
@@ -225,6 +252,7 @@ int main(void)
 {
     moves();
     buttons();
+    two_devices();
     wheel();
     too_much_wheel();
     edges();

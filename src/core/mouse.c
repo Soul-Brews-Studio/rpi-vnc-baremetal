@@ -38,6 +38,8 @@ static int turn(struct mouse *m, int steps, int forward, int back, int left)
 
 static void go(struct mouse *m, int64_t to_x, int64_t to_y, int buttons, int wheel, int sideways)
 {
+    m->held[m->device].buttons = buttons;
+    for (int i = 0; i < POINTERS; i++) buttons |= m->held[i].buttons;          // down is down, on whichever device
     int x = inside(to_x, m->w), y = inside(to_y, m->h);
     if (x != m->x || y != m->y) {
         m->x = x;
@@ -60,6 +62,14 @@ void mouse_moved(struct mouse *m, int dx, int dy, int buttons, int wheel, int si
 static int64_t place(int v, int max, int size)                 // to the nearest pixel
 {
     return max > 0 ? ((int64_t)v * (size - 1) + max / 2) / max : 0;
+}
+
+void mouse_unplugged(struct mouse *m, int device)
+{
+    if (device < 0 || device >= POINTERS) return;
+    m->device = device;
+    m->held[device].touches = false;
+    mouse_moved(m, 0, 0, 0, 0, 0);
 }
 
 void mouse_placed(struct mouse *m, int x, int max_x, int y, int max_y, int buttons, int wheel, int sideways)

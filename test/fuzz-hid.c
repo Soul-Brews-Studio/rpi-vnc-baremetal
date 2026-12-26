@@ -1,5 +1,6 @@
 // Anything that somebody may plug in: a report descriptor, and then reports for it. The input is 2 bytes, the length of the
-// descriptor; the descriptor; and each report after one byte with its length. Seeds: "hid DIRECTORY", the program made of
+// descriptor; the descriptor; and each report after one byte with its length. An empty one: another device goes on, which was
+// unplugged before; what the others hold stays down. Seeds: "hid DIRECTORY", the program made of
 // test/hid.c, writes real devices in this form.
 #include "../src/core/core.h"
 #include <stdio.h>
@@ -40,6 +41,8 @@ static void check(const struct hid_pointer *p)
     check_field(p, &p->wheel, 1);
     check_field(p, &p->sideways, 1);
     check_field(p, &p->touch, 1);
+    check_field(p, &p->contact, 1);
+    MUST(!p->contact.bits || p->touch.bits);
 }
 
 static uint8_t *copy(const uint8_t *from, size_t n) { return memcpy(malloc(n), from, n); }     // one byte too far is noticed
@@ -71,9 +74,16 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         MUST(m.x >= 0 && m.x < m.w && m.y >= 0 && m.y < m.h && !(m.buttons & ~7));
         MUST(ok || (!last.count && m.x == before.x && m.y == before.y && m.buttons == before.buttons && m.moved == before.moved));
         MUST(!ok || n);
+        if (!n) mouse_unplugged(&m, (m.device + 1) % POINTERS);
+        int held = 0;
+        for (int i = 0; i < POINTERS; i++) held |= m.held[i].buttons;
+        MUST(m.buttons == held && (n || !m.held[m.device].buttons));
         if (n % 2) continue;                                   // the main loop flushes only now and then
         mouse_flush(&m);
         MUST(!m.moved && last.x == m.x && last.y == m.y && last.buttons == m.buttons);
     }
+    last.count = 0;
+    for (int i = 0; i < POINTERS; i++) mouse_unplugged(&m, i);
+    MUST(!m.buttons && !last.buttons);
     return 0;
 }

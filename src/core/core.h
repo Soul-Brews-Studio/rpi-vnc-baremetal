@@ -160,15 +160,23 @@ uint8_t keys_lights(const struct keys *k);                 // bit 0 Num Lock, bi
 // ---- mouse.c, hid.c: mice, tablets and touch screens
 
 struct mouse {
+#define POINTERS 8
     void (*send)(void *ctx, int x, int y, int buttons);    // on the monitor; buttons as VNC counts them: 1 left, 2 middle, 4 right,
     void *ctx;                                             // 8 and 16 the wheel (away from the hand, and back), 32 and 64 sideways
-    int w, h, x, y, buttons;
+    int w, h, x, y, buttons;                               // buttons: all that are down, on whichever device
     bool moved;                                            // since the last send
 };
+    int device;                                            // whose report comes next, 0 to POINTERS - 1: set it before each of them
+    struct held {
+        uint8_t buttons, others;                           // others: how many reports in a row were of other fingers
+        bool touches;                                      // a finger of a screen that tells of one finger in each report ...
+        uint32_t finger;                                   // ... and which one
+    } held[POINTERS];                                      // by each device
 void mouse_monitor(struct mouse *m, int w, int h);         // a new monitor: the pointer is in its middle
 void mouse_moved(struct mouse *m, int dx, int dy, int buttons, int wheel, int sideways);
 void mouse_placed(struct mouse *m, int x, int max_x, int y, int max_y, int buttons, int wheel, int sideways);    // x from 0 to max_x
 void mouse_flush(struct mouse *m);                         // sends a move that waits: a good mouse tells 1000 of them each second
+void mouse_unplugged(struct mouse *m, int device);         // lets go of what it held
 
 struct hid_field { int bit, bits, count; int32_t low, high; };                 // bits 0: the report has none; count: of buttons in a row
 struct hid_pointer {                                       // one kind of report. A device may have several
@@ -179,6 +187,7 @@ struct hid_pointer {                                       // one kind of report
     struct hid_field buttons, x, y, wheel, sideways;
     struct hid_field touch;                                // a finger or pen on the surface: counts as the left button
 };
+    struct hid_field contact;                              // which finger this is, if a report has only one
 // Fills the list, and returns how many reports of this device point, click or scroll. hid_read() takes nothing with an empty one
 int hid_parse(struct hid_pointer *list, int max, const uint8_t *descriptor, size_t n);
 bool hid_read(const struct hid_pointer *p, const uint8_t *report, size_t n, struct mouse *m);      // false: not one of its reports
