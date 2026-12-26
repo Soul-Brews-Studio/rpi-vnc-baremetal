@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 3 minutes and 1 GB of memory.
 
-  ./prove            everything: first the start times with one Pi alone, then the other cases, six Pis side by side
-  ./prove start | server | sizes | cable | login | names | usb | mistake | hang | again      only these parts
+  ./prove            everything: first the start times with one Pi alone, then the other cases, seven Pis side by side
+  ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets      only these parts
 
 It ends with 0 only if every line of results.txt says ok. The page "What was tested" in the wiki shows the last complete run.
 """
@@ -187,7 +187,7 @@ def hostile(pi):
     pi.run("server", "hostile")
     refused = {"a screen of 0x0": "has no size", "one of 65535x65535": "too large", "a picture outside of its screen": "draws outside",
                "a picture of a kind that we did not ask for": "did not ask for", "20 MB of zeros in 20 KB": "damaged",
-               "a picture that never ends": "longer than it can be"}
+               "a picture that never ends": "longer than it can be", "65535 other sizes": "changes without end"}
     try:
         for what, words in refused.items():
             pi.wait(f"refusal of {what}", words, 60)
@@ -272,6 +272,41 @@ def cable(pi):
     pi.message("network-dead", "The server stopped answering")
     pi.back("network dead somewhere on the way, the Pi's own cable still in", lambda: pi.link("up"))
     (PROOF / "cable.log").write_text(pi.log())
+
+
+def packets(pi):
+    pi.run("new")
+    pi.run("set", "server = 10.0.2.77", "address = 10.0.2.15/24")
+    pi.run("power", "on")
+    pi.wait("message", "Nothing answers at this address")
+    send = lambda *what: subprocess.run(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/packets.py", *what], text=True, capture_output=True)
+    r = send()
+    for line in (r.stdout + r.stderr).splitlines() or ["no nothing was tried"]:
+        pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
+    memory = pi.used()
+    r, after = send("echo"), pi.used()
+    pi.say(r.stdout.startswith("ok ") and after < memory + 4000, f"memory: {memory} KB before 10000 echo requests of an unknown kind, {after} KB after")
+    starts = pi.count("rpi-vnc-baremetal on a")
+    pi.say(starts == 1, f"after all of that the program has started {starts} time{'s' * (starts != 1)}")
+    (PROOF / "packets.log").write_text(pi.log())
+
+    pi.again("server = 10.0.2.3", "address =")                 # nobody has this address yet
+    room = lambda command: subprocess.run(["docker", "exec", pi.name, "bash", "-c", command], check=True)
+    pi.run("server", "stop")
+    pi.run("power", "on")
+    pi.wait("message", "Nothing answers at this address")
+    pi.run("cable", "out")
+    room("""p=$(pgrep -x dnsmasq) && mapfile -d '' a < /proc/$p/cmdline && kill $p && while pgrep -x dnsmasq > /dev/null; do sleep 0.1; done
+rm -f /tmp/leases; exec "${a[@]/10.0.2.15,10.0.2.50/10.0.2.60,10.0.2.70}"
+""")
+    time.sleep(5)
+    pi.run("cable", "in")
+    pi.wait("other address", r"cable in, address 10\.0\.2\.6\d")
+    time.sleep(6)
+    pi.back("the cable goes into another network while the server is off, the server comes later",
+            lambda: (room("ip addr add 10.0.2.3/24 dev tap0"), pi.run("server", "start", "1280x720", "-interface", "10.0.2.3")))
+    addresses, starts = dict.fromkeys(re.findall(r"cable in, address ([0-9.]+)", pi.log())), pi.count("rpi-vnc-baremetal on a")
+    pi.say(starts == 1, f"its addresses were {' and '.join(addresses)}, and the program started {starts} time{'s' * (starts != 1)}")
 
 
 def login(pi):
@@ -422,8 +457,10 @@ def again(pi):
 
 
 PARTS = {"start": (start, 6200), "server": (server, 6210), "hostile": (hostile, 6220), "sizes": (sizes, 6230), "cable": (cable, 6240), "login": (login, 6250),
-         "names": (names, 6260), "usb": (usb, 6270), "mistake": (mistake, 6280), "hang": (hang, 6290), "again": (again, 6300)}
-SIDE_BY_SIDE = [["server", "mistake"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"]]       # about equally long
+         "names": (names, 6260), "usb": (usb, 6270), "mistake": (mistake, 6280), "hang": (hang, 6290), "again": (again, 6300),
+         "packets": (packets, 6310)}
+# About equally long
+SIDE_BY_SIDE = [["server", "mistake"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets"]]
 
 
 def part(name):
