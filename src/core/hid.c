@@ -3,7 +3,7 @@
 #include "core.h"
 
 // The items of a descriptor, without their size
-enum { INPUT = 0x80, FEATURE = 0xb0, COLLECTION = 0xa0, END_COLLECTION = 0xc0, USAGE = 0x08, USAGE_MIN = 0x18, USAGE_MAX = 0x28,
+enum { INPUT = 0x80, COLLECTION = 0xa0, END_COLLECTION = 0xc0, USAGE = 0x08, USAGE_MIN = 0x18, USAGE_MAX = 0x28,
        USAGE_PAGE = 0x04, LOGICAL_MIN = 0x14, LOGICAL_MAX = 0x24, REPORT_SIZE = 0x74, REPORT_ID = 0x84, REPORT_COUNT = 0x94,
        PUSH = 0xa4, POP = 0xb4 };
 enum { CONSTANT = 1, VARIABLE = 2, RELATIVE = 4, NULL_STATE = 64 };            // flags of an Input item
@@ -13,18 +13,9 @@ enum { POINTER = 0x00010001, MOUSE = 0x00010002, X = 0x00010030, Y = 0x00010031,
        BUTTON = 0x00090001,                                    // the left one; the right one and the middle one follow
        AC_PAN = 0x000c0238,                                    // the wheel turned sideways
        DIGITIZER = 0x000d0001,                                 // up to WHITE_BOARD: a pen, a light pen, and these
-       TOUCH_SCREEN = 0x000d0004, TOUCH_PAD = 0x000d0005, WHITE_BOARD = 0x000d0006, TIP_SWITCH = 0x000d0042,
-       DEVICE_MODE = 0x000d0052 };                             // a driver can choose what the device sends
+       TOUCH_SCREEN = 0x000d0004, TOUCH_PAD = 0x000d0005, WHITE_BOARD = 0x000d0006, TIP_SWITCH = 0x000d0042 };
 
 #define LONGEST (16384 * 8)                                    // bits of a report: as many as Linux takes
-
-// struct hid_pointer has room for less than a device may say. So here
-// - "bit" counts as if all reports lay behind each other, LONGEST bits each: many mice tell their movement in one report, and the
-//   buttons and the wheel in another (all that began as Nordic's example). "report" is the one with the movement;
-// - "bytes" is the length of the longest report, whatever is in it: a USB request has to be that long. One that is too short for
-//   what comes is an error, and then the port does not listen to this device any more;
-// - "count" is 0 in x and y when a value outside of the range means "nowhere" (null state), and in touch when there is no place
-//   without a touch: a pen hovers before it touches, a finger does not.
 
 struct item { int tag, bits; uint32_t data; };
 struct globals {                                               // what holds from item to item until it changes
@@ -43,7 +34,6 @@ struct parser {
     int usages;
     uint32_t from, flags;                                      // from: the last USAGE_MIN; flags: of the Input item we are at,
     int bit, bits[256];                                        // whose values begin at this bit; bits: of each report, so far
-    bool modes;                                                // there was a DEVICE_MODE
 };
 
 static int32_t with_sign(uint32_t v, int bits)                 // a number of so many bits; 0 bits: it has no sign
@@ -145,12 +135,10 @@ static bool next_input(struct parser *p)                       // on to the next
             continue;
         }
         last_page(p);
-        bool values = p->now.size && p->now.count;
-        if (i.tag == INPUT && values) {
+        if (i.tag == INPUT && p->now.size && p->now.count) {
             p->flags = i.data;
             return add_bits(p);
         }
-        if (i.tag == FEATURE && values && which(p, DEVICE_MODE) >= 0) p->modes = true;
         if (i.tag == COLLECTION && !p->depth++) p->thing = p->usages ? p->usage[0].first : 0;
         if (i.tag == END_COLLECTION && p->depth && !--p->depth) p->thing = 0;
         p->usages = 0, p->from = 0;
@@ -168,10 +156,7 @@ static bool points(const struct parser *p)
     return (is_mouse(p) || digitizer) && (p->flags & (CONSTANT | VARIABLE)) == VARIABLE && p->now.size <= 32;
 }
 
-static int position(const struct parser *p, int n)             // of the n-th of the values
-{
-    return (int)p->now.report * LONGEST + p->bit + n * (int)p->now.size;
-}
+static int position(const struct parser *p, int n) { return p->bit + n * (int)p->now.size; }     // of the n-th of the values
 
 static bool take(struct hid_field *f, const struct parser *p, uint32_t usage)
 {
@@ -185,84 +170,52 @@ static bool take(struct hid_field *f, const struct parser *p, uint32_t usage)
 static void take_all(struct hid_pointer *h, const struct parser *p)
 {
     struct hid_field *b = &h->buttons;
-    bool relative = p->flags & RELATIVE, null = p->flags & NULL_STATE;
-    if (take(&h->x, p, X)) h->absolute = !relative, h->x.count = !null;
-    if (take(&h->y, p, Y)) h->y.count = !null;
-    if (take(&h->touch, p, TIP_SWITCH)) h->touch.count = p->thing != TOUCH_SCREEN;
+    bool relative = p->flags & RELATIVE;
+    if (take(&h->x, p, X)) h->absolute = !relative, h->null = p->flags & NULL_STATE;
+    take(&h->y, p, Y);
+    take(&h->touch, p, TIP_SWITCH);
     if (relative) take(&h->wheel, p, WHEEL), take(&h->sideways, p, AC_PAN);
     take(b, p, BUTTON);
     for (int n; b->bits && b->count < 32 && (n = which(p, BUTTON + b->count)) >= 0; b->count++)
         if (b->bits != (int)p->now.size || b->bit + b->count * b->bits != position(p, n)) break;
 }
 
-static void take_report(struct hid_pointer *h, const uint8_t *descriptor, size_t n, int report)    // what h does not have yet
+int hid_parse(struct hid_pointer *list, int max, const uint8_t *descriptor, size_t n)
 {
     struct parser p = { .at = descriptor, .left = n };
-    while (next_input(&p))
-        if ((int)p.now.report == report && points(&p)) take_all(h, &p);
-    for (int i = 0; i < 256; i++)
-        if ((p.bits[i] + 7) / 8 > h->bytes) h->bytes = (p.bits[i] + 7) / 8;
-}
-
-// The report with the movements or the places; -1: none. A device may have several, for different drivers. Without one
-// - a touch screen sends its fingers, but if it has a DEVICE_MODE and can speak as a mouse, it does that;
-// - most tablets speak as a mouse that knows places.
-// Of the others, the first one is as good as any.
-static int report_with_place(const uint8_t *descriptor, size_t n)
-{
-    struct parser p = { .at = descriptor, .left = n };
-    int x = -1, y = -1;                                        // the last report that has one
-    int first = -1, finger = -1, mouse = -1;
-    bool places = false;                                       // it is a mouse that knows places
+    int found = 0, good = 0, longest = 0;
+    for (int i = 0; i < max; i++) list[i] = (struct hid_pointer){ 0 };
     while (next_input(&p)) {
-        bool has_x = points(&p) && which(&p, X) >= 0, has_y = points(&p) && which(&p, Y) >= 0;
-        if (has_x) x = (int)p.now.report;
-        if (has_y) y = (int)p.now.report;
-        if ((!has_x && !has_y) || x != y) continue;
-        if (first < 0) first = x;
-        if (finger < 0 && p.thing == TOUCH_SCREEN) finger = x;
-        bool place = !(p.flags & RELATIVE);
-        if (is_mouse(&p) && (mouse < 0 || (place && !places))) mouse = x, places = place;
+        int i = 0, report = (int)p.now.report;
+        while (i < found && list[i].report != report) i++;
+        if (!points(&p) || i == max) continue;
+        if (i == found) list[found++] = (struct hid_pointer){
+            .report = report, .kind = is_mouse(&p) ? HID_MOUSE : p.thing == TOUCH_SCREEN ? HID_FINGER : HID_PEN };
+        take_all(&list[i], &p);
     }
-    if (finger >= 0) return p.modes && mouse >= 0 ? mouse : finger;
-    return places ? mouse : first;
-}
-
-static int report_with_buttons(const uint8_t *descriptor, size_t n)
-{
-    struct parser p = { .at = descriptor, .left = n };
-    while (next_input(&p))
-        if (points(&p) && is_mouse(&p) && which(&p, BUTTON) >= 0) return (int)p.now.report;
-    return -1;
-}
-
-bool hid_parse(struct hid_pointer *h, const uint8_t *descriptor, size_t n)
-{
-    int report = report_with_place(descriptor, n);
-    *h = (struct hid_pointer){ 0 };
-    if (report < 0) return false;
-    h->report = report;
-    take_report(h, descriptor, n, report);
-    if (h->buttons.bits || h->touch.bits) return true;
-    report = report_with_buttons(descriptor, n);
-    if (report >= 0) take_report(h, descriptor, n, report);
-    return true;
+    for (int i = 0; i < 256; i++)
+        if (p.bits[i] > longest) longest = p.bits[i];
+    for (int i = 0; i < found; i++) {
+        struct hid_pointer h = list[i];
+        bool moves = h.x.bits && h.y.bits, clicks = h.buttons.bits || h.wheel.bits || h.sideways.bits;
+        list[i].bytes = 0;
+        if (!moves && (h.kind != HID_MOUSE || h.x.bits || h.y.bits || h.touch.bits || !clicks)) continue;
+        h.bytes = (longest + 7) / 8;                           // a USB request has to be that long, whatever comes
+        list[good++] = h;
+    }
+    return good;
 }
 
 struct report {
     const uint8_t *at;
     size_t n;
-    int number;
     bool cut;                                                  // it ends before something that we want from it
 };
 
-static bool has(const struct report *r, const struct hid_field *f) { return f->bits && f->bit / LONGEST == r->number; }
-
-static int64_t value(struct report *r, const struct hid_field *f, int n)           // the n-th in a row; 0: not in this report
+static int64_t value(struct report *r, const struct hid_field *f, int n)           // the n-th in a row; 0 if there is none
 {
     uint32_t v = 0;
-    if (!has(r, f)) return 0;
-    size_t bit = (size_t)(f->bit % LONGEST + n * f->bits);
+    size_t bit = (size_t)(f->bit + n * f->bits);
     for (int i = 0; i < f->bits; i++, bit++) {
         if (bit / 8 < r->n) v |= (uint32_t)(r->at[bit / 8] >> bit % 8 & 1) << i;
         else r->cut = true;
@@ -270,10 +223,10 @@ static int64_t value(struct report *r, const struct hid_field *f, int n)        
     return f->low < 0 ? with_sign(v, f->bits) : (int64_t)v;
 }
 
-static bool place(struct report *r, const struct hid_field *f, int *at, int *end)  // at: 0 to end. false: nowhere
+static bool place(struct report *r, const struct hid_field *f, bool null, int *at, int *end)     // at: 0 to end. false: nowhere
 {
     int64_t v = value(r, f, 0), low = f->low, high = low < 0 ? f->high : (int64_t)(uint32_t)f->high;
-    if (!has(r, f) || high <= low || (!f->count && (v < low || v > high))) return false;
+    if (high <= low || (null && (v < low || v > high))) return false;
     v = v < low ? low : v > high ? high : v;
     int half = high - low > INT32_MAX;                         // the whole range of 32 bits does not fit into an int
     *at = (int)((v - low) >> half);
@@ -284,10 +237,9 @@ static bool place(struct report *r, const struct hid_field *f, int *at, int *end
 bool hid_read(const struct hid_pointer *h, const uint8_t *report, size_t n, struct mouse *m)
 {
     static const uint8_t vnc[] = { 1, 4, 2 };                  // USB counts left, right, middle
-    if (!h->bytes || !n) return false;
-    struct report r = { .at = report, .n = n, .number = h->report ? *report : 0 };
-    bool clicks = has(&r, &h->buttons) || has(&r, &h->touch), touch = value(&r, &h->touch, 0);
-    if (!clicks && !has(&r, &h->x)) return false;
+    if (!h->bytes || !n || (h->report && *report != h->report)) return false;
+    struct report r = { .at = report, .n = n };
+    bool clicks = h->buttons.bits || h->touch.bits, touch = value(&r, &h->touch, 0);       // another report may tell the buttons
 
     int buttons = clicks ? touch : m->buttons, wheel = (int)value(&r, &h->wheel, 0), sideways = (int)value(&r, &h->sideways, 0);
     for (int i = 0; i < 3 && i < h->buttons.count; i++)
@@ -298,11 +250,11 @@ bool hid_read(const struct hid_pointer *h, const uint8_t *report, size_t n, stru
         return !r.cut;
     }
     int x = 0, end_x = 0, y = 0, end_y = 0;
-    bool has_x = place(&r, &h->x, &x, &end_x), has_y = place(&r, &h->y, &y, &end_y);
+    bool has_x = place(&r, &h->x, h->null, &x, &end_x), has_y = place(&r, &h->y, h->null, &y, &end_y);
     if (r.cut) return false;
     // A finger that has gone is nowhere. A pen hovers before it touches, and may say 0, 0 when it goes away. There is a bit for
     // that, "In Range", but some tablets use it the other way round.
-    bool gone = h->touch.bits && !touch && (!h->touch.count || (!x && !y));
+    bool gone = h->touch.bits && !touch && (h->kind == HID_FINGER || (!x && !y));
     if (has_x && has_y && !gone) mouse_placed(m, x, end_x, y, end_y, buttons, wheel, sideways);
     else mouse_moved(m, 0, 0, buttons, wheel, sideways);
     return true;

@@ -10,12 +10,13 @@
 
 #define LONGEST 512                                            // bytes of a report
 #define POINTERS 8
+#define REPORTS 4                                              // of one device that point: a touch screen often has two
 #define QUEUE 256
 
 // Reports come in interrupts, at any moment. They wait here until the main loop has time for them.
 static struct event { bool keyboard; uint8_t device; uint16_t size; uint8_t data[LONGEST]; } queue[QUEUE];
 static volatile unsigned written, taken;                       // how many, since the start
-static struct hid_pointer pointers[POINTERS];
+static struct hid_pointer pointers[POINTERS][REPORTS];
 
 static void put(bool keyboard, int device, const void *report, size_t n)               // n = 0: it was unplugged
 {
@@ -54,7 +55,7 @@ private:
     {
         if (report && n && n <= LONGEST) put(keyboard, number, report, n);
     }
-    size_t describe(struct hid_pointer *p);
+    size_t describe(struct hid_pointer *list);
     bool take(Input **list, int size);
 
     Input **place = NULL;
@@ -64,16 +65,17 @@ private:
 };
 Input *Input::keyboards[KEYBOARDS], *Input::others[POINTERS];
 
-size_t Input::describe(struct hid_pointer *p)                  // asks the device what its reports mean. Returns the length of one; 0: no pointer
+size_t Input::describe(struct hid_pointer *list)               // asks the device about its reports: the longest; 0: no pointer
 {
     auto hid = (const TUSBHIDDescriptor *)GetDescriptor(DESCRIPTOR_HID);
     size_t n = hid ? hid->wReportDescriptorLength : 0;
     if (!n || n > 4096) return 0;
     u8 *d = new u8[n];
     bool ok = GetHost()->GetDescriptor(GetEndpoint0(), hid->bReportDescriptorType, DESCRIPTOR_INDEX_DEFAULT, d, n,
-                                       REQUEST_IN | REQUEST_TO_INTERFACE, GetInterfaceNumber()) == (int)n && hid_parse(p, d, n);
+                                       REQUEST_IN | REQUEST_TO_INTERFACE, GetInterfaceNumber()) == (int)n &&
+              hid_parse(list, REPORTS, d, n);
     delete[] d;
-    return ok ? p->bytes : 0;
+    return ok ? list->bytes : 0;
 }
 
 bool Input::take(Input **list, int size)
@@ -90,15 +92,15 @@ bool Input::take(Input **list, int size)
 
 boolean Input::Configure(void)
 {
-    struct hid_pointer p = { };
+    struct hid_pointer list[REPORTS] = { };
     const char *maker = GetProperty(PropertyVendor), *product = GetProperty(PropertyProduct);
     text(name, sizeof name, "%s%s%s", maker, *maker ? " " : "", *product ? product : "USB device");
     keyboard = GetInterfaceSubClass() == 1 && GetInterfaceProtocol() == 1;             // it speaks the simple language of the BIOS
-    size_t size = keyboard ? 8 : describe(&p);
+    size_t size = keyboard ? 8 : describe(list);
     if (!size || size > LONGEST) return FALSE;
     if (!ConfigureHID(size) || !take(keyboard ? keyboards : others, keyboard ? KEYBOARDS : POINTERS)) return FALSE;
-    if (!keyboard) pointers[number] = p;
-    say("input: %s%s", name, keyboard ? " (keyboard)" : p.absolute ? " (points at a place)" : " (mouse)");
+    if (!keyboard) memcpy(pointers[number], list, sizeof list);
+    say("input: %s%s", name, keyboard ? " (keyboard)" : list->absolute ? " (points at a place)" : " (mouse)");
     return StartRequest();
 }
 
@@ -147,8 +149,8 @@ bool usb_events(struct keys *k, struct mouse *m)
         const struct event *e = &queue[taken % QUEUE];
         if (e->keyboard && !e->size) keys_unplugged(k, e->device);
         else if (e->keyboard && e->size >= 8) keys_report(k, e->device, e->data[0], e->data + 2, now());
-        else if (!e->keyboard && e->size) hid_read(&pointers[e->device], e->data, e->size, m);
-        else if (!e->keyboard) mouse_moved(m, 0, 0, 0, 0, 0);  // whatever button it held
+        else if (!e->keyboard && !e->size) mouse_moved(m, 0, 0, 0, 0, 0);          // whatever button it held
+        else if (!e->keyboard) for (int i = 0; i < REPORTS && !hid_read(&pointers[e->device][i], e->data, e->size, m); i++) { }
     }
     return true;
 }

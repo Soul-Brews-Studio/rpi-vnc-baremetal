@@ -31,7 +31,7 @@ tools() {
 # Runs a command in the tool box, as the calling user, with the lab at /lab and .work at /work.
 in_tools() {
   [ "$(cat "$work/tools-tag" 2> /dev/null)" = "$tools_tag" ] || tools
-  docker run --rm -i --user "$(id -u):$(id -g)" --memory 4g --cpus "$(($(nproc) < 8 ? $(nproc) : 8))" \
+  docker run --rm -i --user "$(id -u):$(id -g)" --memory 4g --memory-swap 4g --cpus "$(($(nproc) < 8 ? $(nproc) : 8))" \
     -v "$lab:/lab:ro" -v "$work:/work" -e CIRCLE="/work/$circle" "$tools_tag" "$@"
 }
 

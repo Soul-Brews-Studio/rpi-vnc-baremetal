@@ -166,14 +166,17 @@ void mouse_moved(struct mouse *m, int dx, int dy, int buttons, int wheel, int si
 void mouse_placed(struct mouse *m, int x, int max_x, int y, int max_y, int buttons, int wheel, int sideways);    // x from 0 to max_x
 void mouse_flush(struct mouse *m);                         // sends a move that waits: a good mouse tells 1000 of them each second
 
-struct hid_field { int bit, bits, count; int32_t low, high; };                 // bits 0: the device has none; count: of buttons in a row
-struct hid_pointer {
-    int report, bytes;                                     // the number in the first byte of its reports, 0: none; length with that byte
+struct hid_field { int bit, bits, count; int32_t low, high; };                 // bits 0: the report has none; count: of buttons in a row
+struct hid_pointer {                                       // one kind of report. A device may have several
+    int report, bytes;                                     // the number in its first byte, 0: none; length of the longest of all
+    enum { HID_MOUSE, HID_PEN, HID_FINGER } kind;          // a pen has a place before it touches, a finger has not
     bool absolute;                                         // it points at a place, like a tablet or a touch screen
+    bool null;                                             // a value outside of its range means "nowhere"
     struct hid_field buttons, x, y, wheel, sideways;
     struct hid_field touch;                                // a finger or pen on the surface: counts as the left button
 };
-bool hid_parse(struct hid_pointer *p, const uint8_t *descriptor, size_t n);     // false: it does not point at anything
+// Fills the list, and returns how many reports of this device point, click or scroll. hid_read() takes nothing with an empty one
+int hid_parse(struct hid_pointer *list, int max, const uint8_t *descriptor, size_t n);
 bool hid_read(const struct hid_pointer *p, const uint8_t *report, size_t n, struct mouse *m);      // false: not one of its reports
 
 #ifdef __cplusplus

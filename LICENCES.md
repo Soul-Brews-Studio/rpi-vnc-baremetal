@@ -17,5 +17,8 @@ This is not a product of Raspberry Pi Ltd and is not endorsed by them; "Raspberr
 Some files of Circle are ported from Linux, and their heads name GPL version 2 for the original: `lib/bcm54213.cpp` (Ethernet),
 `lib/bcmrandom200.cpp` (random numbers), `lib/serial.cpp`. Circle as a whole says version 3 or later.
 
+The table from USB keys to key codes in [tools/make-keymaps.py](tools/make-keymaps.py) and [test/keys-xkb.c](test/keys-xkb.c) is from
+Linux 6.18, `drivers/hid/hid-input.c`, GPL-2.0-or-later.
+
 [tools/qemu.patch](tools/qemu.patch) changes QEMU 11.2.0 and is under QEMU's licence, GPL-2.0-or-later. QEMU is only for the tests; it is
 not on the card.
