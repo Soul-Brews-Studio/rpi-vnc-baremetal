@@ -24,8 +24,9 @@ was taken from elsewhere, mostly from Linux (searched: every file in the linker'
 - **GPL version 2:** `lib/bcm54213.cpp` and its header (Ethernet), `lib/bcmpciehostbridge.cpp` and its header (PCI Express; parts of it say
   version 2 or later), `lib/bcmrandom200.cpp` (random numbers), `lib/serial.cpp` (some constants), `lib/usb/lan7800.cpp`,
   `lib/usb/usbgamepadps3.cpp`, `usbgamepadps4.cpp`, `usbgamepadxbox360.cpp`, `usbgamepadxboxone.cpp` in the same folder, and
-  `include/circle/bcm2835int.h` (the list of interrupts).
-- **GPL version 2 or later:** `lib/bcmwatchdog.cpp`, `lib/startup64.S`, `include/circle/macb.h`.
+  in `include/circle/`: `bcm2835int.h` and `bcm2836.h` (lists of interrupts and registers), `pci_regs.h` (with the Linux-syscall-note).
+- **GPL version 2 or later:** `lib/bcmwatchdog.cpp`, `lib/startup64.S`, `lib/usb/smsc951x.cpp` (says `lib/usb/README`),
+  `include/circle/macb.h`.
 - **LGPL version 2.1:** `lib/util_fast.S`. **NCSA (LLVM):** `lib/cxa_guard.cpp`.
 - **From Linux, without a version:** `lib/virtualgpiopin.cpp`, a table in `lib/usb/usbmidi.cpp`. `lib/usb/README` names
   the sources of the USB library, with their notices.

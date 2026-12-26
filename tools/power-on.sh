@@ -4,20 +4,21 @@
 #   power-on.sh WxH        the size that the monitor asks for
 set -euo pipefail
 cd /pi
-rm -f qmp.sock vnc.txt
+rm -f qmp.sock vnc.txt cmdline.txt
 card() { mcopy -n -o -i card.img@@4M "::$1" .; }
 setting() { tr -d '\r' < config.txt | sed -n "s/^$1[ =]//p" | tail -1; }
 must() { [ "$2" = "$3" ] || { echo "config.txt: $1 is \"$2\", and has to be $3" > qemu.log; exit 1; }; }
-card config.txt; card cmdline.txt
+card config.txt
 kernel=$(setting kernel) tree=bcm2711-rpi-4-b.dtb
 read -r settings place <<< "$(setting initramfs)"
 # QEMU chooses these places itself, so a mistake would show up on a real Pi only
 must arm_64bit "$(setting arm_64bit)" 1
 must kernel_address "$(setting kernel_address)" 0x80000                          # where Circle links a program: MEM_KERNEL_START
 must "the address behind initramfs" "$place" 0x10000000
-IFS= read -r -d '' options < cmdline.txt || true                                # with the end of its line, if it has one
 card "$kernel"; card "$tree"
 card "$settings" 2> /dev/null || settings=                      # the firmware goes on without it, too
+card cmdline.txt 2> /dev/null || : > cmdline.txt                # and without this one: a card may be older than it
+IFS= read -r -d '' options < cmdline.txt || true                # with the end of its line, if it has one
 exec qemu-system-aarch64 -M raspi4b -kernel "$kernel" -dtb "$tree" ${settings:+-initrd "$settings"} -append "$options" \
   -global bcm2835-fb.xres="${1%x*}" -global bcm2835-fb.yres="${1#*x}" \
   -netdev tap,id=cable,ifname=tap0,script=no,downscript=no -net nic,model=bcm2838-genet,netdev=cable,macaddr=00:00:5e:00:53:01 \

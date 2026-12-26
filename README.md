@@ -88,4 +88,5 @@ Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-bare
 
 ## Licence
 
-GPL-3.0-or-later. The parts of the image and where their sources are: [LICENCES.md](LICENCES.md); the card has the licence texts. Not a product of Raspberry Pi Ltd.
+GPL-3.0-or-later. The parts of the image and where their sources are: [LICENCES.md](LICENCES.md); the card has the licence texts.
+Not a product of Raspberry Pi Ltd.

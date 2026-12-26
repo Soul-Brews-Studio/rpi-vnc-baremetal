@@ -298,8 +298,11 @@ def login(pi):
     pi.say("in the area (912, 0, 1280, 112)" in differs and gone, f"Ctrl+Alt+S shows CPU, RAM and network, also with view_only: {differs}; pressed again: {pixels}")
 
     pi.again("password = wrong")
+    pi.exec("mdel -i /pi/card.img@@4M ::cmdline.txt")          # an older card
     pi.run("power", "on")
     pi.wait("refusal", "does not accept the password")
+    limit = re.findall(r"slower above (\d+) C", pi.log())
+    pi.say(limit == ["60"], f"a card without cmdline.txt starts, too: the processor gets slower above {' '.join(limit)} C, as Circle does by itself")
     time.sleep(12)
     tries = (pi.dir / "server.log").read_text().count("Authentication error")
     pi.message("wrong-password", "The server does not accept the password in vnc.txt")
