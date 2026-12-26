@@ -61,6 +61,7 @@ s = socket.socket(socket.AF_UNIX); s.connect("/pi/qmp.sock"); f = s.makefile("rw
 send = sys.stdin.read(); f.write(send); f.flush(); open_ = send.count("\\n")
 while open_:
     line = f.readline(); open_ -= line.startswith(('{"return', '{"error'))
+    if not line: sys.exit("it has ended")
     if line.startswith('{"error'): sys.exit(line)"""], input=send, text=True, capture_output=True)
         if r.returncode:
             raise RuntimeError(f"QEMU: {r.stderr.strip()}")
