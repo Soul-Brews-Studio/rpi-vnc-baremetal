@@ -97,9 +97,12 @@ static const struct canvas *wall(int step, bool trouble)       // a picture for 
     static struct canvas ready[3];
     const int i = step == 3 ? 2 : step == 0 && trouble ? 0 : 1;
     struct canvas *c = &ready[i];
-    if (!c->w) {                                               // once
-        *c = { (uint32_t *)malloc((size_t)screen.w * screen.h * sizeof *c->px), screen.w, screen.h };
-        if (c->px && !paint_picture(c, art[i].at, art[i].end - art[i].at)) free(c->px), c->px = NULL;
+    static uint32_t *room;                                     // for all of them at once: then the memory in use does not grow later
+    const size_t pixels = (size_t)screen.w * screen.h;
+    if (!room) room = (uint32_t *)malloc(3 * pixels * sizeof *room);
+    if (!c->w) {                                               // each is unpacked once, when it is needed
+        *c = { room ? room + i * pixels : NULL, screen.w, screen.h };
+        if (c->px && !paint_picture(c, art[i].at, art[i].end - art[i].at)) c->px = NULL;
     }
     return c->px ? c : NULL;
 }
@@ -122,7 +125,6 @@ static void waiting(void)
     text(s.server, sizeof s.server, "%s", server);
     text(s.reason, sizeof s.reason, "%s", reason);
     waiting_words(&desk.words, &conf, &s, said, sizeof said);
-    if (strcmp(said, told)) say("on the screen: %s", strcpy(told, said));              // once
     starting = !*s.address && desk.words.trouble != STUCK && ms() - began < 5000;
     if (starting && !stats) return move();
     starting = false;
@@ -137,6 +139,7 @@ static void waiting(void)
         desk_move(&screen, &still, &desk, now(), &a, &b);
     }
     show({ 0, 0, screen.w, screen.h });
+    if (strcmp(said, told)) say("on the screen: %s", strcpy(told, said));              // once, and when it is really there
 }
 
 // ---- what the VNC client needs from us

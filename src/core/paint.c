@@ -111,13 +111,35 @@ static void bounds(const int16_t *p, int size, struct rect *r) // in pixels, aro
     r->w = x1 * size / 1000 + 3 - r->x, r->h = y1 * size / 1000 + 3 - r->y;
 }
 
+// Memory for one drawing, all 0. The heap of Circle never gives out a freed block above 512 KB again, and what moves is drawn 20 times a
+// second: so it is one block that stays, and grows to the next power of two, which happens a few times at most.
+static void *scratch(size_t bytes)
+{
+    static void *block;
+    static size_t size;
+#ifdef EXACT_SCRATCH
+    size = 0;                                                  // test/all.sh: one of the exact size, to see one byte too far
+#endif
+    if (size < bytes) {
+        size_t next = 65536;
+        while (next < bytes) next *= 2;
+#ifdef EXACT_SCRATCH
+        next = bytes;
+#endif
+        free(block);
+        block = malloc(next);
+        size = block ? next : 0;
+    }
+    return block ? memset(block, 0, bytes) : NULL;
+}
+
 static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha)     // x: in 1/256 of a pixel
 {
     const int16_t *points = shape_points + shapes[number].at;
     if (!*points || size < 1 || size > 2000) return;
     struct rect r;
     bounds(points, size, &r);
-    struct mask m = { r.w, r.h, calloc((size_t)(r.w + 2) * r.h, sizeof *m.cell) };
+    struct mask m = { r.w, r.h, scratch((size_t)(r.w + 2) * r.h * sizeof *m.cell) };
     if (!m.cell) return;
     const int column = x >> 8;
     outline(&m, points, size, (x & 255) - r.x * 256, -r.y * 256);
@@ -132,7 +154,6 @@ static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t
             if (covered && at >= 0 && at < c->w) px[at] = mix(px[at], color, covered);
         }
     }
-    free(m.cell);
 }
 
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
@@ -252,8 +273,8 @@ void paint_glass(struct canvas *c, struct rect r, int radius, int blur, uint32_t
 {
     const struct rect p = on(c, r);
     if (!p.w || !p.h) return;
-    uint32_t *sharp = malloc((size_t)p.w * p.h * sizeof *sharp), *copy = malloc((size_t)most(p.w, p.h) * sizeof *copy);
-    if (sharp && copy) {
+    uint32_t *sharp = scratch(((size_t)p.w * p.h + most(p.w, p.h)) * sizeof *sharp), *copy = sharp + (size_t)p.w * p.h;
+    if (sharp) {
         uint32_t *first = c->px + (size_t)p.y * c->w + p.x;
         for (int y = 0; y < p.h; y++) memcpy(sharp + (size_t)y * p.w, first + (size_t)y * c->w, p.w * sizeof *sharp);
         for (int again = 0; blur && again < 2; again++) {
@@ -270,8 +291,6 @@ void paint_glass(struct canvas *c, struct rect r, int radius, int blur, uint32_t
             }
         }
     }
-    free(sharp);
-    free(copy);
     paint_box(c, r, radius, color, color, alpha);
 }
 

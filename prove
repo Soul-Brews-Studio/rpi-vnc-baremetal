@@ -73,9 +73,11 @@ class Pi:
             time.sleep(0.05)
             said = ([""] + re.findall(r"on the screen: (.*)", self.log()))[-1]
         self.shot(name)
+        # Three signs, see desk.c: the red button of the window, the letters of its title, the letters of the text
         seen = self.exec("""/usr/bin/python3 -I -c 'from PIL import Image
-i = Image.open("/pi/shown.png").convert("RGB"); d = list(i.getdata())
-print(i.getpixel((5, 5)) == (16, 21, 28), d.count((255, 255, 255)) > 500, d.count((0x9f, 0xb3, 0xc8)) > 1000)'""").strip()
+i = Image.open("/pi/shown.png").convert("RGB")
+def count(color, *area): return list(i.crop(area).getdata()).count(color)
+print(count((255, 95, 87), 92, 131, 106, 145) > 100, count((29, 29, 31), 100, 170, 590, 215) > 500, count((85, 85, 92), 100, 215, 590, 340) > 150)'""").strip()
         good = seen == "True True True" and words in said
         self.say(good, f"{what}: \"{words}\", proof/{name}.png" + ("" if good else f"; last: {said}, {seen}"))
 
@@ -370,7 +372,10 @@ def login(pi):
     pi.wait("refusal", "does not accept the password")
     limit = re.findall(r"slower above (\d+) C", pi.log())
     pi.say(limit == ["60"], f"a card without cmdline.txt starts, too: the processor gets slower above {' '.join(limit)} C, as Circle does by itself")
+    early = pi.used()
     time.sleep(12)
+    late = pi.used()
+    pi.say(late < early + 16, f"12 s of the desktop, which moves: {early} KB of memory before, {late} KB after")
     tries = (pi.dir / "server.log").read_text().count("Authentication error")
     pi.message("wrong-password", "The server does not accept the password in vnc.txt")
     pi.say(tries == 1, f"a wrong password: \"{re.findall('no picture: .*?: (.*)', pi.log())[-1]}\", and in 12 s it was tried {tries} time{'s' * (tries != 1)}")
@@ -488,10 +493,14 @@ def again(pi):
     pi.run("server", "flap")
     pi.wait("end of 20 connections", "ended after", 100, 20)
     early = pi.used()
-    pi.wait("end of 60 connections", "ended after", 150, 60)
+    pi.wait("end of 40 connections", "ended after", 100, 40)
+    middle = pi.used()
+    pi.wait("end of 60 connections", "ended after", 100, 60)
     pi.back("after 60 connections that the server ends", lambda: pi.run("server", "start"))
-    late = pi.used()                                           # it counts what was ever in use at the same time, so it can only grow, by a peak
-    pi.say(late < early + 16, f"memory: {early} KB after 20 connections, {late} KB after {pi.count('connected to')}")
+    late = pi.used()
+    # It counts what was ever in use at the same time. One more task at once (32 KB) makes one step; what gets lost each time grows in both halves
+    good = min(middle - early, late - middle) < 8 and late < early + 64
+    pi.say(good, f"memory: {early} KB after 20 connections, {middle} KB after 40, {late} KB after {pi.count('connected to')}")
 
 
 PARTS = {"start": (start, 6200), "server": (server, 6210), "hostile": (hostile, 6220), "sizes": (sizes, 6230), "cable": (cable, 6240), "login": (login, 6250),

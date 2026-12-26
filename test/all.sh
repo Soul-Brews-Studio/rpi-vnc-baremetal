@@ -6,7 +6,7 @@ seconds=${1:-20}
 out=$(mktemp -d)
 trap 'rm -r "$out"' EXIT
 cd "$out"
-warnings="-std=gnu11 -g -Wall -Wextra -fno-sanitize-recover=all"
+warnings="-std=gnu11 -g -Wall -Wextra -fno-sanitize-recover=all -DEXACT_SCRATCH"
 
 # All of src/core, once for each compiler. A task on the Pi has a small stack, so no function may take much of it.
 core() {        # NAME COMPILER...

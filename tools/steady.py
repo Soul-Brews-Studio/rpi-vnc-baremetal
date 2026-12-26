@@ -21,6 +21,8 @@ looks, gone, end = 0, 0, time.time() + float(sys.argv[1])
 while time.time() < end:
     qmp("screendump", filename="steady.ppm")
     looks += 1
-    gone += Image.open("/pi/steady.ppm").getpixel((5, 5)) != (0x10, 0x15, 0x1c)      # the background of the message, see screen.c
+    window = Image.open("/pi/steady.ppm")
+    button, title = window.getpixel((98, 137)), list(window.crop((100, 170, 590, 215)).getdata()).count((29, 29, 31))
+    gone += button != (255, 95, 87) or title < 200             # the window's red button and the letters of its title, see desk.c
 print(f"{looks} looks at the screen in {sys.argv[1]} s, {gone} of them without the message")
 sys.exit(gone > 0)
