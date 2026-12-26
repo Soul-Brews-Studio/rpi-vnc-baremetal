@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 3 minutes and 1 GB of memory.
+"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory.
 
   ./prove            everything: first the start times with one Pi alone, then the other cases, seven Pis side by side
   ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late
