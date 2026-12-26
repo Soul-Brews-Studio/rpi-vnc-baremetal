@@ -105,8 +105,10 @@ const char *net_connect(const uint8_t address[4], int port)
         return NULL;
     }
     net_close();
-    return e == -NET_ERROR_CONNECTION_REFUSED || e == -NET_ERROR_CONNECTION_RESET ? "The computer is there, but no VNC server runs on it"
-                                                                                  : "Nothing answers at this address";
+    if (e == -NET_ERROR_CONNECTION_REFUSED || e == -NET_ERROR_CONNECTION_RESET)
+        return "The computer is there, but no VNC server runs on it";
+    net->GetNetworkLayer()->ForgetNeighbors();                 // it may have another network card now
+    return "Nothing answers at this address";
 }
 
 bool net_read(void *to, size_t n, bool (*go_on)(void))

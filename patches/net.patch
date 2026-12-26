@@ -1,0 +1,689 @@
+diff --git a/include/circle/net/arphandler.h b/include/circle/net/arphandler.h
+index 38f5d5f..5d8d14f 100644
+--- a/include/circle/net/arphandler.h
++++ b/include/circle/net/arphandler.h
+@@ -50,6 +50,7 @@ struct TARPEntry
+ 	TKernelTimerHandle	hTimer;
+ 	unsigned		nAttempts;
+ 	unsigned		nTicksLastUsed;
++	unsigned		nTicksConfirmed;	// the other side said, that this is its MAC address
+ 	CNetBufferQueue		*pTxQueue;		// deferred frames
+ };
+ 
+@@ -67,9 +68,13 @@ public:
+ 	// frame is queued, if resolve fails
+ 	boolean Resolve (const CIPAddress &rIPAddress, CMACAddress *pMACAddress,
+ 			 CNetBuffer *pFrame);
++
++	// forgets all addresses, and the frames that wait for one
++	void Flush (void);
+ 	
+ private:
+-	void ReplyReceived (const CIPAddress &rForeignIP, const CMACAddress &rForeignMAC);
++	// returns TRUE, if there is an entry for this IP address (RFC 826)
++	boolean Update (const CIPAddress &rForeignIP, const CMACAddress &rForeignMAC);
+ 	void RequestReceived (const CIPAddress &rForeignIP, const CMACAddress &rForeignMAC);
+ 
+ 	void SendPacket (boolean bRequest, const CIPAddress &rForeignIP, const CMACAddress &rForeignMAC);
+diff --git a/include/circle/net/linklayer.h b/include/circle/net/linklayer.h
+index a269416..2b17f83 100644
+--- a/include/circle/net/linklayer.h
++++ b/include/circle/net/linklayer.h
+@@ -63,6 +63,8 @@ public:
+ 
+ 	CNetBuffer *Receive (void);
+ 
++	void ForgetNeighbors (void);
++
+ public:
+ 	boolean SendRaw (const void *pFrame, unsigned nLength);
+ 
+diff --git a/include/circle/net/networklayer.h b/include/circle/net/networklayer.h
+index c78bbf3..1bdf208 100644
+--- a/include/circle/net/networklayer.h
++++ b/include/circle/net/networklayer.h
+@@ -45,7 +45,7 @@ struct TIPHeader
+ 	u16	nIdentification;
+ #define IP_IDENTIFICATION_DEFAULT	0
+ 	u16	nFlagsFragmentOffset;
+-#define IP_FRAGMENT_OFFSET(field)	((field) & 0x1F00)
++#define IP_FRAGMENT_OFFSET(field)	((field) & 0x1FFF)
+ 	#define IP_FRAGMENT_OFFSET_FIRST	0
+ #define IP_FLAGS_DF			(1 << 6)	// valid without BE()
+ #define IP_FLAGS_MF			(1 << 5)
+@@ -102,6 +102,9 @@ public:
+ 	boolean JoinHostGroup (const CIPAddress &rGroupAddress);
+ 	boolean LeaveHostGroup (const CIPAddress &rGroupAddress);
+ 
++	// what is known of other computers (MAC addresses, routes) may be wrong: ask again
++	void ForgetNeighbors (void);
++
+ private:
+ 	void AddRoute (const u8 *pDestIP, const u8 *pGatewayIP);
+ 	const u8 *GetGateway (const u8 *pDestIP) const;
+diff --git a/include/circle/net/reassemblyqueue.h b/include/circle/net/reassemblyqueue.h
+index 870d5c4..52d685e 100644
+--- a/include/circle/net/reassemblyqueue.h
++++ b/include/circle/net/reassemblyqueue.h
+@@ -44,6 +44,7 @@ private:
+ 
+ 	size_t m_ulMaxBytes;
+ 	size_t m_ulCurrentBytes;
++	unsigned m_nEntries;			// a small segment needs as much memory as a large one
+ 
+ 	boolean m_bEnabled;
+ 
+diff --git a/lib/bcm54213.cpp b/lib/bcm54213.cpp
+index 6d195fb..0ca1919 100644
+--- a/lib/bcm54213.cpp
++++ b/lib/bcm54213.cpp
+@@ -1492,6 +1492,7 @@ int CBcm54213Device::init_rx_ring(unsigned index, unsigned size,
+ 
+ 	rdma_ring_writel(index, 0, RDMA_PROD_INDEX);
+ 	rdma_ring_writel(index, 0, RDMA_CONS_INDEX);
++	rdma_ring_writel(index, 1, DMA_MBUF_DONE_THRESH);	// interrupt after each frame
+ 	rdma_ring_writel(index, ((size << DMA_RING_SIZE_SHIFT) | RX_BUF_LENGTH), DMA_RING_BUF_SIZE);
+ 	rdma_ring_writel(index,   (DMA_FC_THRESH_LO << DMA_XOFF_THRESHOLD_SHIFT)
+ 				|  DMA_FC_THRESH_HI, RDMA_XON_XOFF_THRESH);
+diff --git a/lib/net/arphandler.cpp b/lib/net/arphandler.cpp
+index d8c8230..36d848c 100644
+--- a/lib/net/arphandler.cpp
++++ b/lib/net/arphandler.cpp
+@@ -29,6 +29,8 @@
+ 
+ #define ARP_LIFETIME_HZ		(600 * HZ)
+ 
++#define ARP_MAX_FRAMES		64		// wait for one address
++
+ struct TARPPacket
+ {
+ 	u16		nHWAddressSpace;
+@@ -111,29 +113,39 @@ void CARPHandler::Process (void)
+ 			continue;
+ 		}
+ 
++		CMACAddress MACAddressSender (pPacket->HWAddressSender);
++		CIPAddress IPAddressSender (pPacket->ProtocolAddressSender);
++
+ 		if (   pOwnIPAddress->IsNull ()
+-		    || *pOwnIPAddress != pPacket->ProtocolAddressTarget)
++		    || *pOwnIPAddress == IPAddressSender)
++		{
++			delete pNetBuffer;
++
++			continue;
++		}
++
++		// a known computer may have got another MAC address, and tells it to everybody
++		boolean bKnown = Update (IPAddressSender, MACAddressSender);
++
++		if (*pOwnIPAddress != pPacket->ProtocolAddressTarget)
+ 		{
+ 			delete pNetBuffer;
+ 
+ 			continue;
+ 		}
+ 
+-		CMACAddress MACAddressSender (pPacket->HWAddressSender);
+-		CIPAddress IPAddressSender (pPacket->ProtocolAddressSender);
+-		
+ 		switch (pPacket->nOPCode)
+ 		{
+ 		case BE (ARP_REQUEST):
+ 			SendPacket (FALSE, IPAddressSender, MACAddressSender);
+-			RequestReceived (IPAddressSender, MACAddressSender);
++			if (   !bKnown
++			    && !IPAddressSender.IsNull ())	// it only wants to know, if somebody has our address
++			{
++				RequestReceived (IPAddressSender, MACAddressSender);
++			}
+ 			break;
+ 
+-		case BE (ARP_REPLY):
+-			ReplyReceived (IPAddressSender, MACAddressSender);
+-			break;
+-
+-		default:
++		default:			// all is done for a reply
+ 			break;
+ 		}
+ 
+@@ -204,7 +216,7 @@ void CARPHandler::Process (void)
+ 		for (unsigned nEntry = 0; nEntry < m_nEntries; nEntry++)
+ 		{
+ 			if (   m_Entry[nEntry].State == ARPStateValid
+-			    && m_Entry[nEntry].nTicksLastUsed + ARP_LIFETIME_HZ < nTicks)
++			    && nTicks - m_Entry[nEntry].nTicksConfirmed > ARP_LIFETIME_HZ)
+ 			{
+ 				m_Entry[nEntry].State = ARPStateFreeSlot;
+ 			}
+@@ -242,7 +254,14 @@ boolean CARPHandler::Resolve (const CIPAddress &rIPAddress, CMACAddress *pMACAdd
+ 			if (rIPAddress == m_Entry[nEntry].IPAddress)
+ 			{
+ 				assert (m_Entry[nEntry].pTxQueue != 0);
+-				m_Entry[nEntry].pTxQueue->Enqueue (pFrame);
++				if (m_Entry[nEntry].pTxQueue->GetNumEntries () < ARP_MAX_FRAMES)
++				{
++					m_Entry[nEntry].pTxQueue->Enqueue (pFrame);
++				}
++				else
++				{
++					delete pFrame;
++				}
+ 
+ 				m_Entry[nEntry].nTicksLastUsed = CTimer::Get ()->GetTicks ();
+ 
+@@ -289,9 +308,16 @@ boolean CARPHandler::Resolve (const CIPAddress &rIPAddress, CMACAddress *pMACAdd
+ 
+ 			m_nEntries++;
+ 		}
++		else if (nOldestEntry >= m_nEntries)	// all of them wait for an answer
++		{
++			m_SpinLock.Release ();
++
++			delete pFrame;
++
++			return FALSE;
++		}
+ 		else
+ 		{
+-			assert (nOldestEntry < m_nEntries);
+ 			m_Entry[nOldestEntry].State = ARPStateFreeSlot;
+ 
+ 			nFreeSlot = nOldestEntry;
+@@ -322,30 +348,62 @@ boolean CARPHandler::Resolve (const CIPAddress &rIPAddress, CMACAddress *pMACAdd
+ 	return FALSE;
+ }
+ 
+-void CARPHandler::ReplyReceived (const CIPAddress &rForeignIP, const CMACAddress &rForeignMAC)
++void CARPHandler::Flush (void)
++{
++	m_SpinLock.Acquire ();
++
++	for (unsigned nEntry = 0; nEntry < m_nEntries; nEntry++)
++	{
++		if (m_Entry[nEntry].State == ARPStateRequestSent)
++		{
++			CTimer::Get ()->CancelKernelTimer (m_Entry[nEntry].hTimer);
++		}
++
++		m_Entry[nEntry].State = ARPStateFreeSlot;
++
++		assert (m_Entry[nEntry].pTxQueue != 0);
++		m_Entry[nEntry].pTxQueue->Flush ();
++	}
++
++	m_SpinLock.Release ();
++}
++
++boolean CARPHandler::Update (const CIPAddress &rForeignIP, const CMACAddress &rForeignMAC)
+ {
++	boolean bResult = FALSE;
++
+ 	m_SpinLock.Acquire ();
+ 
+ 	for (unsigned nEntry = 0; nEntry < m_nEntries; nEntry++)
+ 	{
+-		if (   m_Entry[nEntry].State != ARPStateRequestSent
+-		    && m_Entry[nEntry].State != ARPStateRetryRequest)
++		TARPEntry *pEntry = &m_Entry[nEntry];
++		if (   pEntry->State == ARPStateFreeSlot
++		    || rForeignIP != pEntry->IPAddress)
+ 		{
+ 			continue;
+ 		}
+-			
+-		if (rForeignIP == m_Entry[nEntry].IPAddress)
++
++		if (pEntry->State == ARPStateRequestSent)	// otherwise the timer has elapsed
+ 		{
+-			CTimer::Get ()->CancelKernelTimer (m_Entry[nEntry].hTimer);
++			CTimer::Get ()->CancelKernelTimer (pEntry->hTimer);
++		}
+ 
+-			rForeignMAC.CopyTo (m_Entry[nEntry].MACAddress);
+-			m_Entry[nEntry].State = ARPStateSendTxQueue;
++		rForeignMAC.CopyTo (pEntry->MACAddress);
++		pEntry->nTicksConfirmed = CTimer::Get ()->GetTicks ();
+ 
+-			break;
++		if (pEntry->State != ARPStateValid)
++		{
++			pEntry->State = ARPStateSendTxQueue;
+ 		}
++
++		bResult = TRUE;
++
++		break;
+ 	}
+ 
+ 	m_SpinLock.Release ();
++
++	return bResult;
+ }
+ 
+ void CARPHandler::RequestReceived (const CIPAddress &rForeignIP, const CMACAddress &rForeignMAC)
+@@ -389,6 +447,7 @@ void CARPHandler::RequestReceived (const CIPAddress &rForeignIP, const CMACAddre
+ 		rForeignMAC.CopyTo (m_Entry[nFreeSlot].MACAddress);
+ 
+ 		m_Entry[nFreeSlot].nTicksLastUsed = CTimer::Get ()->GetTicks ();
++		m_Entry[nFreeSlot].nTicksConfirmed = m_Entry[nFreeSlot].nTicksLastUsed;
+ 
+ 		m_Entry[nFreeSlot].State = ARPStateValid;
+ 	}
+diff --git a/lib/net/dhcpclient.cpp b/lib/net/dhcpclient.cpp
+index 6b6761b..79123b9 100644
+--- a/lib/net/dhcpclient.cpp
++++ b/lib/net/dhcpclient.cpp
+@@ -449,6 +449,9 @@ void CDHCPClient::HaltNetwork (void)
+ 
+ 	assert (m_pNetConfig != 0);
+ 	m_pNetConfig->Reset ();
++
++	assert (m_pNetSubSystem != 0);
++	m_pNetSubSystem->GetNetworkLayer ()->ForgetNeighbors ();
+ }
+ 
+ boolean CDHCPClient::SendAndReceive (boolean bRequest, u32 nCIAddr)
+diff --git a/lib/net/icmphandler.cpp b/lib/net/icmphandler.cpp
+index d094252..ee7ceec 100644
+--- a/lib/net/icmphandler.cpp
++++ b/lib/net/icmphandler.cpp
+@@ -124,6 +124,10 @@ void CICMPHandler::Process (void)
+ 				assert (m_pNetworkLayer != 0);
+ 				m_pNetworkLayer->Send (SourceIP, pNetBuffer, IPPROTO_ICMP);
+ 			}
++			else
++			{
++				delete pNetBuffer;
++			}
+ 
+ 			continue;
+ 		}
+@@ -224,7 +228,13 @@ void CICMPHandler::DestinationUnreachable (unsigned nCode, CNetBuffer *pReturned
+ 	nIPHeaderLength *= 4;
+ 
+ 	assert ((pIPHeader->nVersionIHL >> 4) == IP_VERSION);
+-	assert (*m_pNetConfig->GetIPAddress () == pIPHeader->SourceAddress);
++	if (*m_pNetConfig->GetIPAddress () != pIPHeader->SourceAddress)
++	{
++		delete pReturnedIPPacket;	// we had another address, when it was sent
++
++		return;
++	}
++
+ 	assert (nLength >= nIPHeaderLength + sizeof (TICMPDataDatagramHeader));
+ 	TICMPDataDatagramHeader *pDatagramHeader =
+ 		(TICMPDataDatagramHeader *) ((u8 *) pIPHeader + nIPHeaderLength);
+diff --git a/lib/net/linklayer.cpp b/lib/net/linklayer.cpp
+index ad4d7c3..2c71c9e 100644
+--- a/lib/net/linklayer.cpp
++++ b/lib/net/linklayer.cpp
+@@ -213,6 +213,12 @@ CNetBuffer *CLinkLayer::Receive (void)
+ 	return m_IPRxQueue.Dequeue ();
+ }
+ 
++void CLinkLayer::ForgetNeighbors (void)
++{
++	assert (m_pARPHandler != 0);
++	m_pARPHandler->Flush ();
++}
++
+ boolean CLinkLayer::SendRaw (const void *pFrame, unsigned nLength)
+ {
+ 	assert (pFrame != 0);
+diff --git a/lib/net/netdevlayer.cpp b/lib/net/netdevlayer.cpp
+index b706b83..f954af7 100644
+--- a/lib/net/netdevlayer.cpp
++++ b/lib/net/netdevlayer.cpp
+@@ -28,6 +28,8 @@
+ 
+ const char FromNetDev[] = "netdev";
+ 
++#define MAX_RX_FRAMES	256
++
+ CNetDeviceLayer::CNetDeviceLayer (CNetConfig *pNetConfig, TNetDeviceType DeviceType)
+ :	m_DeviceType (DeviceType),
+ 	m_pNetConfig (pNetConfig),
+@@ -153,7 +155,8 @@ void CNetDeviceLayer::Process (void)
+ 	}
+ 
+ 	assert (m_pRxBuffer != 0);
+-	while (m_pDevice->ReceiveFrame (m_pRxBuffer->GetPtr (), &nLength))
++	for (unsigned i = 0;    i < MAX_RX_FRAMES			// then the others have a turn
++			     && m_pDevice->ReceiveFrame (m_pRxBuffer->GetPtr (), &nLength); i++)
+ 	{
+ 		assert (nLength < FRAME_BUFFER_SIZE);
+ 		m_pRxBuffer->RemoveTrailer (FRAME_BUFFER_SIZE - nLength);
+diff --git a/lib/net/networklayer.cpp b/lib/net/networklayer.cpp
+index e4edcda..2483759 100644
+--- a/lib/net/networklayer.cpp
++++ b/lib/net/networklayer.cpp
+@@ -138,7 +138,8 @@ void CNetworkLayer::Process (void)
+ 		}
+ 		
+ 		unsigned nTotalLength = le2be16 (pHeader->nTotalLength);
+-		if (nResultLength < nTotalLength)
++		if (   nResultLength < nTotalLength
++		    || nTotalLength <= nHeaderLength)
+ 		{
+ 			delete pNetBuffer;
+ 
+@@ -406,6 +407,14 @@ boolean CNetworkLayer::LeaveHostGroup (const CIPAddress &rGroupAddress)
+ 	return m_pIGMPHandler->LeaveHostGroup (rGroupAddress);
+ }
+ 
++void CNetworkLayer::ForgetNeighbors (void)
++{
++	m_RouteCache.Flush ();
++
++	assert (m_pLinkLayer != 0);
++	m_pLinkLayer->ForgetNeighbors ();
++}
++
+ void CNetworkLayer::AddRoute (const u8 *pDestIP, const u8 *pGatewayIP)
+ {
+ 	m_RouteCache.AddRoute (pDestIP, pGatewayIP);
+diff --git a/lib/net/reassemblyqueue.cpp b/lib/net/reassemblyqueue.cpp
+index 5560b9f..02812cf 100644
+--- a/lib/net/reassemblyqueue.cpp
++++ b/lib/net/reassemblyqueue.cpp
+@@ -23,6 +23,8 @@
+ 
+ LOGMODULE ("tcpraq");
+ 
++#define MAX_ENTRIES	256
++
+ // Modulo 32 sequence number arithmetic
+ static inline boolean lt (u32 x, u32 y)
+ {
+@@ -38,6 +40,7 @@ CReassemblyQueue::CReassemblyQueue (CNetBufferQueue *pRxQueue, size_t ulMaxBytes
+ :	m_pRxQueue (pRxQueue),
+ 	m_ulMaxBytes (ulMaxBytes),
+ 	m_ulCurrentBytes (0),
++	m_nEntries (0),
+ 	m_bEnabled (TRUE)
+ {
+ }
+@@ -60,7 +63,8 @@ boolean CReassemblyQueue::Enqueue (u32 nSEG_SEQ, CNetBuffer *pPacket)
+ 	assert (pPacket);
+ 	assert (m_ulCurrentBytes <= m_ulMaxBytes);
+ 	size_t ulLength = pPacket->GetLength ();
+-	if (m_ulCurrentBytes + ulLength > m_ulMaxBytes)
++	if (   m_ulCurrentBytes + ulLength > m_ulMaxBytes
++	    || m_nEntries >= MAX_ENTRIES)
+ 	{
+ 		return FALSE;
+ 	}
+@@ -108,6 +112,7 @@ boolean CReassemblyQueue::Enqueue (u32 nSEG_SEQ, CNetBuffer *pPacket)
+ 
+ 			m_List.InsertBefore (pElem, pPacket);
+ 
++			m_nEntries++;
+ 			m_ulCurrentBytes += ulLength;
+ 
+ 			return TRUE;
+@@ -118,6 +123,7 @@ boolean CReassemblyQueue::Enqueue (u32 nSEG_SEQ, CNetBuffer *pPacket)
+ 
+ 	m_List.InsertAfter (pLastElem, pPacket);
+ 
++	m_nEntries++;
+ 	m_ulCurrentBytes += ulLength;
+ 
+ 	return TRUE;
+@@ -149,6 +155,7 @@ u32 CReassemblyQueue::Dequeue (u32 nRCV_NXT)
+ 		size_t ulLength = pNetBuffer->GetLength ();
+ 		nRCV_NXT += ulLength;
+ 		m_ulCurrentBytes -= ulLength;
++		m_nEntries--;
+ 
+ 		m_List.Remove (pElem);
+ 
+@@ -167,6 +174,7 @@ void CReassemblyQueue::Flush (void)
+ 		assert (pNetBuffer);
+ 
+ 		m_ulCurrentBytes -= pNetBuffer->GetLength ();
++		m_nEntries--;
+ 
+ 		m_List.Remove (pElem);
+ 
+diff --git a/lib/net/routecache.cpp b/lib/net/routecache.cpp
+index 724affc..3722e3d 100644
+--- a/lib/net/routecache.cpp
++++ b/lib/net/routecache.cpp
+@@ -22,6 +22,8 @@
+ #include <circle/util.h>
+ #include <assert.h>
+ 
++#define MAX_ROUTES	50
++
+ struct TRouteCacheEntry
+ {
+ 	u8	DestIP[IP_ADDRESS_SIZE];
+@@ -71,6 +73,11 @@ void CRouteCache::AddRoute (const u8 *pDestIP, const u8 *pGatewayIP)
+ 
+ 	if (pDestEntry == 0)
+ 	{
++		if (nCount >= MAX_ROUTES)	// anybody can send a redirect
++		{
++			Flush ();
++		}
++
+ 		pDestEntry = new TRouteCacheEntry;
+ 		assert (pDestEntry != 0);
+ 
+diff --git a/lib/net/tcpconnection.cpp b/lib/net/tcpconnection.cpp
+index 47f9c67..7fcb89b 100644
+--- a/lib/net/tcpconnection.cpp
++++ b/lib/net/tcpconnection.cpp
+@@ -57,6 +57,9 @@
+ #define HZ_TIMEWAIT			(60 * HZ)
+ #define HZ_FIN_TIMEOUT			(60 * HZ)	// timeout in FIN-WAIT-2 state
+ 
++#define HZ_CLOSE_TIMEOUT		(5 * HZ)	// for the other side to take the rest, after Close()
++#define CONNECT_TIMEOUT			5000000		// us, for the whole handshake
++
+ #define MAX_RETRANSMISSIONS		5
+ #define MAX_SYN_RETRANSMISSIONS		1	// "nobody is there" is known after 3 seconds
+ 
+@@ -290,7 +293,12 @@ int CTCPConnection::Connect (void)
+ 	case TCPStateSynSent:
+ 	case TCPStateSynReceived:
+ 		m_Event.Clear ();
+-		m_Event.Wait ();
++		if (m_Event.WaitWithTimeout (CONNECT_TIMEOUT))
++		{
++			StopTimer (TCPTimerRetransmission);
++			m_nErrno = -NET_ERROR_CONNECTION_TIMED_OUT;
++			NEW_STATE (TCPStateClosed);
++		}
+ 		break;
+ 
+ 	case TCPStateEstablished:
+@@ -373,6 +381,7 @@ int CTCPConnection::Close (void)
+ 		m_StateAfterFIN = TCPStateFinWait1;
+ 		m_nRetransmissionCount = MAX_RETRANSMISSIONS;
+ 		m_bFINQueued = TRUE;
++		StartTimer (TCPTimerUser, HZ_CLOSE_TIMEOUT);
+ 		break;
+ 		
+ 	case TCPStateFinWait1:
+@@ -384,6 +393,7 @@ int CTCPConnection::Close (void)
+ 		m_StateAfterFIN = TCPStateLastAck;	// RFC 1122 section 4.2.2.20 (a)
+ 		m_nRetransmissionCount = MAX_RETRANSMISSIONS;
+ 		m_bFINQueued = TRUE;
++		StartTimer (TCPTimerUser, HZ_CLOSE_TIMEOUT);
+ 		break;
+ 
+ 	case TCPStateClosing:
+@@ -806,6 +816,13 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 
+ 	u16 nFlags = pHeader->nDataOffsetFlags;
+ 	u32 nDataOffset = TCP_DATA_OFFSET (pHeader->nDataOffsetFlags)*4;
++	if (   nDataOffset < sizeof (TTCPHeader)
++	    || nDataOffset > nLength)
++	{
++		delete pPacket;
++
++		return -1;
++	}
+ 	u32 nDataLength = nLength-nDataOffset;
+ 
+ 	// Current Segment Variables
+@@ -826,8 +843,6 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 	//u16 nSEG_UP  = be2le16 (pHeader->nUrgentPointer);
+ 	//u32 nSEG_PRC;	// segment precedence value
+ 
+-	ScanOptions (pHeader);
+-
+ #ifdef TCP_DEBUG
+ 	CLogger::Get ()->Write (FromTCP, LogDebug,
+ 				"rx %c%c%c%c%c%c, seq %u, ack %u, win %u, len %u",
+@@ -916,6 +931,8 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 				pPacket = 0;
+ 			}
+ 
++			ScanOptions (pHeader);
++
+ 			m_nISS = CalculateISN ();
+ 			m_RTOCalculator.Initialize (m_nISS, TCP_MAX_WINDOW, m_nSND_MSS);
+ 
+@@ -977,6 +994,8 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 
+ 		if (nFlags & TCP_FLAG_SYN)
+ 		{
++			ScanOptions (pHeader);		// only here, the MSS must not change later
++
+ 			m_nRCV_NXT = nSEG_SEQ+1;
+ 			m_nIRS = nSEG_SEQ;
+ 
+@@ -1207,8 +1226,13 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 
+ 				m_nSND_UNA = nSEG_ACK;		// got ACK for SYN
+ 
++				StopTimer (TCPTimerRetransmission);
++				m_bSendSYN = FALSE;
++
+ 				NEW_STATE (TCPStateEstablished);
+ 
++				m_Event.Set ();
++
+ 				// next transmission starts with this count
+ 				m_nRetransmissionCount = MAX_RETRANSMISSIONS;
+ 			}
+@@ -1788,7 +1812,6 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
+ 	assert (pHeader != 0);
+ 	unsigned nDataOffset = TCP_DATA_OFFSET (pHeader->nDataOffsetFlags)*4;
+ 	u8 *pHeaderEnd = (u8 *) pHeader+nDataOffset;
+-	u16 nFlags = pHeader->nDataOffsetFlags;
+ 
+ 	TTCPOption *pOption = (TTCPOption *) pHeader->Options;
+ 	while ((u8 *) pOption+2 <= pHeaderEnd)
+@@ -1811,8 +1834,7 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
+ 				// RFC 1122 section 4.2.2.6
+ 				nMSS = min (nMSS+20, TCP_MSS_S) - TCP_HEADER_LEN - IP_OPTION_SIZE;
+ 
+-				if (   (nFlags & TCP_FLAG_SYN)	// accept in SYN segment only
+-				    && nMSS >= 10)		// self provided sanity check
++				if (nMSS >= 10)			// self provided sanity check
+ 				{
+ 					m_nSND_MSS = (u16) nMSS;
+ 
+@@ -1838,6 +1860,11 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
+ 			// fall through
+ 
+ 		default:
++			if (pOption->nLength < 2)	// would be read again and again
++			{
++				return;
++			}
++
+ 			pOption = (TTCPOption *) ((u8 *) pOption+pOption->nLength);
+ 			break;
+ 		}
+@@ -1913,8 +1940,7 @@ void CTCPConnection::TimerHandler (unsigned nTimer)
+ 		case TCPStateListen:
+ 		case TCPStateFinWait2:
+ 		case TCPStateTimeWait:
+-			UNEXPECTED_STATE ();
+-			break;
++			break;			// it is over, but was not deleted yet
+ 
+ 		case TCPStateSynSent:
+ 		case TCPStateSynReceived:
+@@ -1942,6 +1968,9 @@ void CTCPConnection::TimerHandler (unsigned nTimer)
+ 		break;
+ 
+ 	case TCPTimerUser:
++		m_bTimedOut = TRUE;
++		break;
++
+ 	case TCPTimerUnknown:
+ 		assert (0);
+ 		break;
+diff --git a/lib/net/transportlayer.cpp b/lib/net/transportlayer.cpp
+index 453d01c..20d78c4 100644
+--- a/lib/net/transportlayer.cpp
++++ b/lib/net/transportlayer.cpp
+@@ -54,6 +54,17 @@ boolean CTransportLayer::Initialize (void)
+ 
+ void CTransportLayer::Process (void)
+ {
++	// delete what was over before, the tasks that waited for it have had a turn since then
++	for (unsigned i = 0; i < m_pConnection.GetCount (); i++)
++	{
++		if (   m_pConnection[i] != 0
++		    && ((CNetConnection *) m_pConnection[i])->IsTerminated ())
++		{
++			delete (CNetConnection *) m_pConnection[i];
++			m_pConnection[i] = 0;
++		}
++	}
++
+ 	CNetBuffer *pNetBuffer;
+ 	CIPAddress Sender;
+ 	CIPAddress Receiver;
+@@ -116,15 +127,7 @@ void CTransportLayer::Process (void)
+ 	{
+ 		if (m_pConnection[i] != 0)
+ 		{
+-			if (!((CNetConnection *) m_pConnection[i])->IsTerminated ())
+-			{			
+-				((CNetConnection *) m_pConnection[i])->Process ();
+-			}
+-			else
+-			{
+-				delete (CNetConnection *) m_pConnection[i];
+-				m_pConnection[i] = 0;
+-			}
++			((CNetConnection *) m_pConnection[i])->Process ();
+ 		}
+ 	}
+ 
+diff --git a/lib/net/udpconnection.cpp b/lib/net/udpconnection.cpp
+index be3b78f..8e1af99 100644
+--- a/lib/net/udpconnection.cpp
++++ b/lib/net/udpconnection.cpp
+@@ -43,6 +43,8 @@ struct TUDPPrivateData
+ 	u16	nSourcePort;
+ };
+ 
++#define MAX_RX_PACKETS	256
++
+ #define UDP_CONFIG_MSS	(ETH_MAX_LEN - ETH_HEADER_LEN - IP_HEADER_LEN - UDP_HEADER_LEN)
+ 
+ CUDPConnection::CUDPConnection (CNetConfig	*pNetConfig,
+@@ -519,6 +521,13 @@ int CUDPConnection::PacketReceived (CNetBuffer *pPacket,
+ 		return 0;
+ 	}
+ 
++	if (m_RxQueue.GetNumEntries () >= MAX_RX_PACKETS)	// nobody reads them
++	{
++		delete pPacket;
++
++		return 1;
++	}
++
+ 	pPacket->RemoveHeader (sizeof (TUDPHeader));
+ 
+ 	TUDPPrivateData Data;
