@@ -193,6 +193,28 @@ static const struct device devices[] = {
       "ff010901a10126ff00350045005500650085057508953f09008102c0",
       { { "03 00 cb 06 cb 06", "" }, { "03 01 96 0d 00 00", "1919,0:0 1919,0:1" }, { "03 00 96 0d 00 00", "1919,0:0" },
         { "01 07 0c 01 ca 01 04 07 00 00 00 00 00 00 00 01", NULL } } },
+    // eGalax 0eef:0001, https://lists.freebsd.org/archives/freebsd-usb/2021-August/000105.html. 2, flags (1 it touches), x, y
+    // (2 bytes each): made of the events in 000111.html, where it has no driver of its maker. The mouse in report 1 said
+    // nothing there
+    { "a touch panel",
+      "report 2, up to 6 bytes, places, x 2:16+16 30..4040, y 2:32+16 60..4035, finger 2:8+1",
+      "05010901a10185010901a10005091901290215002501950275018102950175068101050109300931162a0026bd0736000046ff0f660000"
+      "751095028102c0c0050d0904a10185020920a10009420932150025019502750181029506750181030501093075109501a4550065003600"
+      "00460000161e0026c80f81020931163c0026c30f3600004600008102b4c0c0",
+      { { "02 03 c9 05 24 0a", "694,688:0 694,688:1" }, { "02 03 c6 05 27 0a", "693,689:1" },
+        { "02 00 c6 05 27 0a", "693,689:0" }, { "01 01 c9 05 24 0a", NULL } } },
+    // Ideacom 1cb6:6650, hid-devices. 10, flags (1 it touches), y, x, size (2 bytes each). It has the report of a mouse, too,
+    // but no Device Mode, so nobody can ask for that
+    { "another touch panel",
+      "report 10, up to 8 bytes, places, x 10:32+16 0..8191, y 10:16+16 0..8191, finger 10:8+1",
+      "050d0904a101850a0922a100094209321500250195027501810295068103050126ff1f75109501550d6533093135004661138102093046"
+      "73228102050d75089501093026ff00810209518102850c095525029501b102c00600ff8502090175089507b1028503090275089507b102"
+      "8504090375089507b1028505090475089507b102850609057508962700b102850709067508962700b1028508090775089507b102850909"
+      "0875089507b102850b09097508960700b102850d090a7508962700b102c0090ea101850e095209539507b102c005010902a10185010901"
+      "a10005091901290215002501750195028102750695018101050109310930150027ff1f0000751095028102c00901a102150026ff009502"
+      "75088103c0c0",
+      { { "0a 00 ec 1e e4 00 5e 01", "" }, { "0a 03 ec 1e e6 00 5c 01", "54,1043:0 54,1043:1" },
+        { "0a 03 b2 04 32 1f f4 01", "1871,158:1" }, { "0a 00 b2 04 32 1f f4 01", "1871,158:0" } } },
     // Huion Inspiroy Q11K, https://github.com/DIGImend/tablets with what it sent when no driver was there: 10, flags (1 it
     // touches, 64 or 128 it is near), x, y, how hard it is pressed (2 bytes each)
     { "a drawing tablet",
@@ -210,6 +232,15 @@ static const struct device devices[] = {
       { { "07 a0 b4 31 b2 38 00 00 00 00", "745,478:0" }, { "07 a0 91 3f ef 04 00 00 09 00", "953,42:0" },
         { "07 a1 91 3f ef 04 53 00 09 00", "953,42:1" }, { "07 a1 91 3f ef 04 d0 00 09 00", "" },
         { "07 a0 07 40 00 00 00 00 0c 00", "960,0:1 960,0:0" } } },
+    // XP-Pen Deco 03, the same collection. Report 8 moves, 9 knows places, and only that came: 9, buttons, x, y, how hard (2
+    // bytes each)
+    { "a drawing tablet with two kinds of mouse",
+      "report 9, up to 8 bytes, places, x 9:16+16 0..32767, y 9:32+16 0..32767, 3 buttons 9:8+1",
+      "05010902a10185080901a1000509190129031500250195037501810295058101050109300931093809001581257f750895048106c0c005"
+      "010902a10185090901a100050919012903150025019503750181029505810105010930093126ff7f950275108102050d093026ff1f9501"
+      "75108102c0c005010900a1018504a10026ff00090075089507b102c0c0",
+      { { "09 00 39 34 eb 36 00 00", "783,463:0" }, { "09 00 39 34 c2 36 00 00", "783,462:0" },
+        { "09 02 42 3e ee 37 00 00", "933,471:0 933,471:4" }, { "09 00 59 3e bf 37 00 00", "935,470:4 935,470:0" } } },
     // Surface Type Cover 045e:07a9, https://github.com/linuxwacom/wacom-hid-descriptors. 2, buttons, x, y, wheel, tilt; the
     // keys are report 1, and the touch pad has one of its own, 4, for those who ask
     { "a keyboard with a touch pad",
@@ -394,6 +425,24 @@ static const struct device made_up[] = {
       "05 0d 09 02 a1 01 85 01 09 42 15 00 25 01 75 01 95 01 81 02 75 07 81 03 05 01 26 ff 7f 75 10 95 02" XY "81 02 c0"
       MOUSE "85 02 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02 05 01 15 81 25 7f 75 08 95 03" XY "09 38 81 06" END,
       { { "01 01 ff 3f ff 3f", "959,539:0 959,539:1" }, { "02 02 05 05 01", NULL } } },
+    // Two reports of one screen. Everybody has fingers
+    { "a pen and fingers",
+      "report 2, up to 6 bytes, places, x 2:16+16 0..32767, y 2:32+16 0..32767, finger 2:8+1",
+      "05 0d 09 02 a1 01 85 01 09 42 15 00 25 01 75 01 95 01 81 02 75 07 81 03 05 01 26 ff 7f 75 10 95 02" XY "81 02 c0 "
+      "05 0d 09 04 a1 01 85 02 09 42 15 00 25 01 75 01 95 01 81 02 75 07 81 03 05 01 26 ff 7f 75 10 95 02" XY "81 02 c0",
+      { { "01 01 ff 3f ff 3f", NULL }, { "02 01 ff 3f ff 3f", "959,539:0 959,539:1" } } },
+    { "fingers and a mouse that only moves",
+      "report 2, up to 6 bytes, places, x 2:16+16 0..32767, y 2:32+16 0..32767, finger 2:8+1",
+      MOUSE "85 03 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02 05 01 15 81 25 7f 75 08 95 02" XY "81 06" END "05 0d "
+      "09 04 a1 01 85 02 09 42 15 00 25 01 75 01 95 01 81 02 75 07 81 03 05 01 26 ff 7f 75 10 95 02" XY "81 02 c0",
+      { { "03 01 05 05", NULL }, { "02 01 ff 3f ff 3f", "959,539:0 959,539:1" } } },
+    // It begins as a mouse, until a driver writes something else into that
+    { "the same with a Device Mode",
+      "report 3, up to 6 bytes, moves, x 3:16+8 -127..127, y 3:24+8 -127..127, 8 buttons 3:8+1",
+      MOUSE "85 03 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02 05 01 15 81 25 7f 75 08 95 02" XY "81 06" END "05 0d "
+      "09 04 a1 01 85 02 09 42 15 00 25 01 75 01 95 01 81 02 75 07 81 03 05 01 26 ff 7f 75 10 95 02" XY "81 02 c0 05 0d "
+      "09 0e a1 01 85 04 09 52 15 00 25 0a 75 08 95 01 b1 02 c0",
+      { { "03 01 05 05", "965,545:0 965,545:1" }, { "02 01 ff 3f ff 3f", NULL } } },
     // It may say 0, 0 then, and that is no place: the pens in Linux, tools/testing/selftests/hid/tests/test_tablet.py, do so.
     // Where it touches is one, at 0, 0, too
     { "a pen that goes away",

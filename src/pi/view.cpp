@@ -19,6 +19,7 @@ static struct rfb vnc;                                         // vnc.ready: con
 static struct scale scale;
 static uint32_t *picture;                                      // the server's screen as it sent it
 static char server[160], reason[200], own[16];                 // whom we show, why we do not, and our address when we connected
+static struct found chosen, last;                              // with "find": the server that we try, and the one that we showed
 static const char *stop;                                       // why the connection has to end
 static char told[400];                                         // what the waiting screen said last
 static uint32_t began, since, heard, asked, retry, resized;    // times: this program began, and the wait or the connection; the server's
@@ -151,7 +152,7 @@ static void host_updated(void *)
 
 static bool choose(uint8_t address[4], int *port)              // vnc.txt names a server, or says "find" or "find NAME"
 {
-    struct found f[16];
+    struct found f[17];
     *port = conf.port;
     if (strncmp(conf.server, "find", 4) || (conf.server[4] && conf.server[4] != ' ')) {
         text(server, sizeof server, "%s:%d", conf.server, conf.port);
@@ -161,11 +162,13 @@ static bool choose(uint8_t address[4], int *port)              // vnc.txt names 
     }
     const char *name = conf.server[4] ? conf.server + 5 : "";
     int count = net_servers(f, 16);
+    if (last.port) f[count++] = last;                          // nobody announces a server now? Then where it was
     for (int i = 0; i < count; i++) {
         if (*name && !find_same_name(name, f[i].name)) continue;
-        memcpy(address, f[i].address, 4);
-        *port = f[i].port;
-        text(server, sizeof server, "%s (%d.%d.%d.%d:%d)", f[i].name, address[0], address[1], address[2], address[3], *port);
+        chosen = f[i];
+        memcpy(address, chosen.address, 4);
+        *port = chosen.port;
+        text(server, sizeof server, "%s (%d.%d.%d.%d:%d)", chosen.name, address[0], address[1], address[2], address[3], *port);
         return true;
     }
     *server = 0;
@@ -201,6 +204,7 @@ static bool log_in(void)                                       // false: no conn
 static void stay_connected(void)                               // until it is over
 {
     *reason = 0;
+    last = chosen;
     since = now();
     text(own, sizeof own, "%s", network.address);
     say("connected to %s, \"%s\"%s", server, vnc.name, conf.view_only ? ", view only" : "");
