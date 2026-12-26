@@ -55,6 +55,18 @@ class Pi:
         return subprocess.run(["docker", "exec", "-u", f"{os.getuid()}:{os.getgid()}", "-e", "DISPLAY=:0", self.name, "bash", "-c", command],
                               text=True, capture_output=True, **kw).stdout
 
+    def qemu(self, *commands):                                 # (command, arguments) for its monitor, all at once, faster than "run" one by one
+        send = "".join(json.dumps({"execute": c, "arguments": a}) + "\n" for c, a in (("qmp_capabilities", {}), *commands))
+        r = subprocess.run(["docker", "exec", "-i", self.name, "/usr/bin/python3", "-I", "-c", """import socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/pi/qmp.sock"); f = s.makefile("rw"); f.readline()
+send = sys.stdin.read(); f.write(send); f.flush(); open_ = send.count("\\n")
+while open_:
+    line = f.readline(); open_ -= line.startswith(('{"return', '{"error'))
+    if not line: sys.exit("it has ended")
+    if line.startswith('{"error'): sys.exit(line)"""], input=send, text=True, capture_output=True)
+        if r.returncode:
+            raise RuntimeError(f"QEMU: {r.stderr.strip()}")
+
     def same(self):                                            # the Pi's screen against the picture of the server
         r = subprocess.run([LAB / "run", "check"], env=self.env, text=True, capture_output=True)
         return r.returncode == 0, r.stdout.strip()
@@ -457,6 +469,23 @@ def usb(pi):
     pi.wait("mouse", r"input: .*\(mouse\)", 10)
     buttons, where = pointer(("move", -300, -100), ("click", "left"), ("click", "down"))
     pi.say(buttons == ["1", "5"] and where == "979 619", f"mouse in the tablet's place, 300 to the left and 100 up, left and wheel down: the pointer is at {where}, buttons {' '.join(buttons)}")
+
+    gone = pi.count("Keyboard is gone")
+    pi.run("unplug", "keyboard")                               # and now one in a hub of its own, as in many monitors
+    pi.wait("end of the keyboard", "Keyboard is gone", 10, gone)
+    here = pi.count(r"input: .*\(keyboard\)")
+    pi.qemu(("device_add", {"driver": "usb-hub", "id": "hub", "bus": "xhci.0", "port": "1.4"}),
+            ("device_add", {"driver": "usb-kbd", "id": "inner", "bus": "xhci.0", "port": "1.4.1"}))
+    pi.wait("keyboard in the second hub", r"input: .*\(keyboard\)", 15, here)
+    time.sleep(1)
+    pi.qemu(("device_del", {"id": "inner"}), ("device_del", {"id": "hub"}))
+    pi.wait("end of the keyboard in the hub", "Keyboard is gone", 15, gone + 1)
+    time.sleep(1)
+    pi.run("plug", "keyboard")
+    pi.wait("keyboard", r"input: .*\(keyboard\)", 15, here + 1)
+    keys, starts = pi.typed("hub"), pi.count("rpi-vnc-baremetal on a")
+    pi.say(keys == list("hub") and starts == 1,
+           f"a hub is pulled out with the keyboard in it: the program goes on ({starts} start), and a keyboard at the Pi types: {' '.join(keys)}")
     (PROOF / "usb.log").write_text(pi.log())
 
 
