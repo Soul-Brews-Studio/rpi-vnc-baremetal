@@ -196,8 +196,8 @@ def hostile(pi):
         said = dict.fromkeys(re.findall(r"(?:no picture: .*?:\d+\)?: |ended after \d+ s: )(.*)", pi.log()))
         pi.say(pi.count("rpi-vnc-baremetal on a") == 1, f"a hostile server is refused, and the program goes on. It said: {'; '.join(said)}")
     pi.run("server", "flood")
-    pi.wait("end of the flood", "does not listen to us", 60, 1)
-    pi.back("a server that floods the Pi and never listens, then a good one again", lambda: pi.run("server", "start"))
+    pi.wait("end of 8 floods", "does not listen to us", 60, 7)
+    pi.back("a server that floods the Pi and never listens, 8 times, then a good one again", lambda: pi.run("server", "start"))
     after = pi.used()
     pi.say(after < memory + 40000 and pi.count("rpi-vnc-baremetal on a") == 1, f"memory: {memory} KB before all of them, {after} KB after")
     (PROOF / "hostile.log").write_text(pi.log())
@@ -279,13 +279,15 @@ def packets(pi):
     pi.run("set", "server = 10.0.2.77", "address = 10.0.2.15/24")
     pi.run("power", "on")
     pi.wait("message", "Nothing answers at this address")
-    send = lambda *what: subprocess.run(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/packets.py", *what], text=True, capture_output=True)
+    send = lambda *what: subprocess.run(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/packets.py", *what], text=True,
+                                        capture_output=True)
+    memory = pi.used()
+    r, after = send("echo"), pi.used()
+    pi.say(r.stdout.startswith("ok ") and after < memory + 4000,
+           f"memory: {memory} KB before 10000 echo requests of an unknown kind, {after} KB after")
     r = send()
     for line in (r.stdout + r.stderr).splitlines() or ["no nothing was tried"]:
         pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
-    memory = pi.used()
-    r, after = send("echo"), pi.used()
-    pi.say(r.stdout.startswith("ok ") and after < memory + 4000, f"memory: {memory} KB before 10000 echo requests of an unknown kind, {after} KB after")
     starts = pi.count("rpi-vnc-baremetal on a")
     pi.say(starts == 1, f"after all of that the program has started {starts} time{'s' * (starts != 1)}")
     (PROOF / "packets.log").write_text(pi.log())
@@ -307,6 +309,7 @@ rm -f /tmp/leases; exec "${a[@]/10.0.2.15,10.0.2.50/10.0.2.60,10.0.2.70}"
             lambda: (room("ip addr add 10.0.2.3/24 dev tap0"), pi.run("server", "start", "1280x720", "-interface", "10.0.2.3")))
     addresses, starts = dict.fromkeys(re.findall(r"cable in, address ([0-9.]+)", pi.log())), pi.count("rpi-vnc-baremetal on a")
     pi.say(starts == 1, f"its addresses were {' and '.join(addresses)}, and the program started {starts} time{'s' * (starts != 1)}")
+    (PROOF / "moved.log").write_text(pi.log())
 
 
 def login(pi):

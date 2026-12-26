@@ -9,11 +9,6 @@ ME, ALL, PI_IP, MY_IP = bytes.fromhex("020000000001"), b"\xff" * 6, ip("10.0.2.1
 FIN, SYN, RST, PUSH, ACK = 1, 2, 4, 8, 16
 cable = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
 cable.bind(("tap0", 0))
-cable.settimeout(20)
-PI = b""                                                        # its MAC address: it asks for ours all the time
-while not PI:
-    f, about = cable.recvfrom(4096)
-    PI = f[6:12] if about[2] != 4 and PI_IP in (f[26:30], f[28:32]) else b""
 mac, pings = ME, 0                                              # where 10.0.2.77 is now
 
 
@@ -24,12 +19,13 @@ def checksum(b):
     return ~s & 0xffff
 
 
-def frame(kind, data, to=PI, source=None):
-    cable.send((to + (source or mac) + struct.pack(">H", kind) + data).ljust(60, b"\0"))
+def frame(kind, data, to=None, source=None):
+    cable.send(((to or PI) + (source or mac) + struct.pack(">H", kind) + data).ljust(60, b"\0"))
 
 
-def packet(protocol, data, to=PI, source=MY_IP, target=PI_IP, total=None, options=b""):
-    head = struct.pack(">BBHHHBBH", 0x45 + len(options) // 4, 0, 20 + len(options) + len(data) if total is None else total, 1, 0, 64, protocol, 0)
+def packet(protocol, data, to=None, source=MY_IP, target=PI_IP, total=None, options=b""):
+    total = 20 + len(options) + len(data) if total is None else total
+    head = struct.pack(">BBHHHBBH", 0x45 + len(options) // 4, 0, total, 1, 0, 64, protocol, 0)
     head += source + target + options
     frame(0x800, head[:10] + struct.pack(">H", checksum(head)) + head[12:] + data, to)
 
@@ -45,8 +41,9 @@ def echo(number, code=0, source=MY_IP):
     packet(1, m[:2] + struct.pack(">H", checksum(m)) + m[4:], source=source)
 
 
-def arp(kind, target, to=PI, source=None):                      # 1: who has target? 2: an answer
-    frame(0x806, struct.pack(">HHBBH", 1, 0x800, 6, 4, kind) + (source or mac) + MY_IP + (to if kind == 2 else bytes(6)) + target, to, source)
+def arp(kind, target, to=None, source=None):                    # 1: who has target? 2: an answer
+    asked = PI if kind == 2 else bytes(6)
+    frame(0x806, struct.pack(">HHBBH", 1, 0x800, 6, 4, kind) + (source or mac) + MY_IP + asked + target, to, source)
 
 
 def frames(seconds):                                            # from the Pi; meanwhile 10.0.2.77 says where it is, when asked
@@ -64,7 +61,7 @@ def frames(seconds):                                            # from the Pi; m
         yield f
 
 
-def segments(seconds):                                          # those of the viewer: (port, sequence number, flags, data, MAC address it is for)
+def segments(seconds):                                          # of the viewer: (port, sequence number, flags, data, to which MAC address)
     for f in frames(seconds):
         if f[12:14] == b"\x08\0" and f[23] == 6 and f[30:34] == MY_IP and f[36:38] == b"\x17\x0c":
             port, seq = struct.unpack(">H2xI", f[34:42])
@@ -123,6 +120,12 @@ def talk(port, mine, theirs, data, n, window=60000):            # says data, and
     return mine, theirs
 
 
+PI = b""
+cable.settimeout(20)
+arp(1, PI_IP, ALL)
+while not PI:                                                   # its MAC address
+    f, about = cable.recvfrom(4096)
+    PI = f[6:12] if about[2] != 4 and PI_IP in (f[26:30], f[28:32]) else b""
 if not alive(20):
     raise SystemExit("no   there is no Pi at 10.0.2.15")
 if sys.argv[1:] == ["echo"]:
@@ -150,7 +153,8 @@ packet(17, b"x" * 8)
 survives("pieces of ARP, IP, ICMP, TCP and UDP")
 
 for what, options in (("a TCP segment without a header", {"words": 0}), ("a TCP segment that is shorter than its header", {"words": 15}),
-                      ("a TCP option of 0 bytes", {"options": b"\x08\0\0\0"}), ("a TCP option that ends after the header", {"options": b"\x01\x01\x02\xff"})):
+                      ("a TCP option of 0 bytes", {"options": b"\x08\0\0\0"}),
+                      ("a TCP option that ends after the header", {"options": b"\x01\x01\x02\xff"})):
     port, seq = connected()
     tcp(port, 0x7000000, 0, ACK, **options)
     survives(what)
@@ -170,7 +174,8 @@ heard = sum(len(data) for p, _, _, data, _ in segments(1) if p == port)
 survives(f"another segment size in the middle of a connection (then the viewer said {heard} bytes more)")
 over(port, mine)
 
-for what, more in (("a server that wants to connect itself, and says nothing more", True), ("the same, and it does not even finish that", False)):
+for what, more in (("a server that wants to connect itself, and says nothing more", True),
+                   ("the same, and it does not even finish that", False)):
     port, seq, _ = attempt()
     tcp(port, 1000, 0, SYN)
     if more:
