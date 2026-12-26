@@ -1,7 +1,7 @@
 # rpi-vnc-baremetal
 
 A Raspberry Pi 4 that shows the screen of another computer, and nothing else. There is no Linux on it, and no other operating system: one
-program of about 600 KB drives the network port, the monitor and the USB ports itself.
+program of about 3 MB, most of it pictures of a cat, drives the network port, the monitor and the USB ports itself.
 
 ![The remote screen on the emulated Pi, with a panel for CPU, memory and network](https://raw.githubusercontent.com/wiki/Soul-Brews-Studio/rpi-vnc-baremetal/proof/panel.png)
 
@@ -74,11 +74,12 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [src/core/auth.c](src/core/auth.c) | logins: VNC password, account of a Mac |
 | [src/core/find.c](src/core/find.c) | asks the network which computers offer their screen (mDNS) |
 | [src/core/keys.c](src/core/keys.c), [hid.c](src/core/hid.c), [mouse.c](src/core/mouse.c) | from what USB devices say to keys and pointer |
-| [src/core/scale.c](src/core/scale.c), [draw.c](src/core/draw.c), [waiting.c](src/core/waiting.c) | fits the picture to the monitor; letters; the words while there is no picture |
+| [src/core/scale.c](src/core/scale.c), [waiting.c](src/core/waiting.c) | fits the picture to the monitor; the words while there is no picture |
+| [src/core/desk.c](src/core/desk.c), [paint.c](src/core/paint.c) | **Cat Lab OS**, the look: window, dock, panel; smooth letters, glass, shadows and pictures, without any graphics library |
 | [patches/circle.patch](patches/circle.patch), [tools/qemu.patch](tools/qemu.patch) | what we corrected in Circle and in QEMU |
 
 `src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
-new emulated Pis, about 60 cases in three minutes. `keymaps.c` and `font.c` are made by scripts in [tools/](tools/).
+new emulated Pis, about 60 cases in three minutes. `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).
 
 Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki):
 [how a Pi 4 starts](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/How-a-Pi-4-starts),

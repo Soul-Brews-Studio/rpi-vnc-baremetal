@@ -8,7 +8,8 @@ This is not a product of Raspberry Pi Ltd and is not endorsed by them; "Raspberr
 | our program, in `kernel8-rpi4.img` | GPL-3.0-or-later | this repository |
 | Circle 51.1.1, in the same file: start, memory, tasks, interrupts, USB, Ethernet, TCP/IP | GPL-3.0-or-later | https://github.com/rsta2/circle at `20bc3101116de089a9a6deb6d5d909725cbf26be`, with [patches/circle.patch](patches/circle.patch) |
 | zlib 1.4, in the same file: unpacks the pictures | zlib | https://github.com/madler/zlib |
-| the letters on the monitor, in the same file: Terminus Font, bold, 16x32 | SIL Open Font License 1.1 | [src/core/font.c](src/core/font.c), which has the whole text of it |
+| the letters on the monitor, in the same file: Inter 4.1, regular and semibold | SIL Open Font License 1.1 | [src/core/shapes.c](src/core/shapes.c), which has the whole text of it; https://github.com/rsms/inter |
+| the pictures of the kitten, in the same file | GPL-3.0-or-later, as far as anybody can own them: they are AI-generated | [src/art](src/art) |
 | the keyboard layouts, in the same file: xkeyboard-config, as libxkbcommon reads it | MIT and similar | [src/core/keymaps.c](src/core/keymaps.c), which has the whole text of it |
 | libgcc of Arm's GNU toolchain 15.2, in the same file | GPL-3.0 with the GCC Runtime Library Exception | https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads |
 | `start4.elf`, `fixup4.dat`: the firmware of the Raspberry Pi 4, unchanged | `LICENCE.broadcom` on the card: only for use with a Raspberry Pi | https://github.com/raspberrypi/firmware at `0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68` |

@@ -292,7 +292,7 @@ def login(pi):
     pi.run("press", "ctrl-alt-s")
     time.sleep(1)
     gone, pixels = pi.same()
-    pi.say("in the area (912, 0, 1280, 112)" in differs and gone, f"Ctrl+Alt+S shows CPU, RAM and network, also with view_only: {differs}; pressed again: {pixels}")
+    pi.say("in the area (996, 40, 1264, 172)" in differs and gone, f"Ctrl+Alt+S shows CPU, RAM and network, also with view_only: {differs}; pressed again: {pixels}")
 
     pi.again("password = wrong")
     pi.run("power", "on")
