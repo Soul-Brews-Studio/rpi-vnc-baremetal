@@ -33,4 +33,5 @@ resolution =
 keyboard = us
 
 # yes: show from the start how busy this Pi is. Ctrl+Alt+S on its keyboard turns it on and off at any time.
+# (S is the key where a US keyboard has it, whatever your layout says.)
 stats = no

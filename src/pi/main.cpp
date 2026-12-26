@@ -73,6 +73,7 @@ int main(void)
     port = &serial;
     if (!serial.Initialize(115200) || !logger.Initialize(&serial) || !interrupts.Initialize() || !timer.Initialize()) return EXIT_HALT;
     say("rpi-vnc-baremetal on a %s", CMachineInfo::Get()->GetMachineName());
+    say("processor: up to %u MHz, slower above %u C", speed.GetMaxClockRate() / 1000000, options.GetSoCMaxTemp());
 
     static struct settings s;
     settings_read(&s, found ? file : NULL, n);

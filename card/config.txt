@@ -12,6 +12,14 @@ initramfs vnc.txt 0x10000000
 # All of the monitor, and a picture even if the monitor is switched on after the Pi
 disable_overscan=1
 hdmi_force_hotplug=1
+# Is that picture small or coarse? A monitor that is off may not tell its size. Switch it on before the Pi, or fix the size here by
+# taking away the "#" of two lines, for 1920x1080 at 60 Hz. Only if the monitor can show that: with a wrong size it stays black.
+# A television:
+#hdmi_group=1
+#hdmi_mode=16
+# A computer monitor:
+#hdmi_group=2
+#hdmi_mode=82
 
 # No rainbow before our own picture, and a steady clock from the start
 disable_splash=1
