@@ -850,6 +850,18 @@ static void two_mice(void)
     mouse_monitor(&m, 1920, 1080);
     PLAYS("one mouse drags while another one moves, and is unplugged", p, &m, "960,540:1 961,540:1 966,540:1 966,540:0",
           "0:01 00 00 00", "1:00 01 00 00", "0:01 05 00 00", "1:", "0:00 00 00 00");
+
+    d = bytes("05 01 09 02 a1 01 09 38 15 81 25 7f 75 08 95 01 81 06 c0", &n);
+    parse(p, d, n);
+    free(d);
+    m.device = 0;
+    mouse_moved(&m, 0, 0, 1, 0, 0);
+    PLAYS("a wheel without buttons turns while a mouse drags", p, &m, "966,540:9 966,540:1", "1:01");
+    m.device = 0;
+    sent_n = 0, *sent = 0;
+    mouse_moved(&m, 0, 0, 0, 0, 0);
+    if (same("a wheel without buttons", "the mouse lets go", sent, "966,540:0"))
+        printf("ok ... and does not take over what the mouse held\n");
 }
 
 // One finger in each report: tip, its number, x and y (0 to 1000); how many there are. Made by hand, no recording of such a screen
@@ -873,11 +885,13 @@ static void fingers(void)
           down, "1:01 01 84 03 84 03 01", "0:00 00 64 00 64 00 01", "1:");
     PLAYS("a screen that comes back has forgotten its finger", p, &m, "192,108:0 192,108:1 192,108:0 1727,971:0 1727,971:1 1727,971:0",
           down, "0:", other, "0:");
-    #define FIVE other, other, other, other, other
+    #define TEN other, other, other, other, other, other, other, other, other, other
+    #define FIFTY TEN, TEN, TEN, TEN, TEN
+    #define NINE other, other, other, other, other, other, other, other, other
     PLAYS("the first one is still there now and then", p, &m, "192,108:0 192,108:1 192,108:0",
-          down, FIVE, FIVE, FIVE, other, other, other, other, down, FIVE, FIVE, FIVE, other, other, other, other, "0:");
-    PLAYS("nobody says that it went, and 20 reports are of another: let go, and then take that one", p, &m,
-          "192,108:1 192,108:0 1727,971:0 1727,971:1 1727,971:0", down, FIVE, FIVE, FIVE, FIVE, other, "0:");
+          down, FIFTY, NINE, down, FIFTY, NINE, "0:");
+    PLAYS("nobody says that it went, and 60 reports are of another: let go, and then take that one", p, &m,
+          "192,108:1 192,108:0 1727,971:0 1727,971:1 1727,971:0", down, FIFTY, TEN, other, "0:");
 
     d = bytes("05 0d 09 04 a1 01" FINGER FINGER "c0", &n);     // two of them in each report: their places in it may change
     same("two fingers in each report", "its descriptor", describe(p, parse(p, d, n)),

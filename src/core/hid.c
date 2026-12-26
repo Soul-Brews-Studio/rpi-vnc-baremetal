@@ -17,7 +17,8 @@ enum { POINTER = 0x00010001, MOUSE = 0x00010002, X = 0x00010030, Y = 0x00010031,
        CONTACT = 0x000d0051 };                                 // the number of a finger, for as long as it touches
 
 #define LONGEST (16384 * 8)                                    // bits of a report: as many as Linux takes
-#define OTHERS 20                                              // reports of other fingers until the one that we follow has gone
+#define OTHERS 60                                              // reports of other fingers until the one that we follow has gone. A
+                                                               // finger that lies still is skipped: up to 19 were recorded (eGalax)
 
 struct item { int tag, bits; uint32_t data; };
 struct globals {                                               // what holds from item to item until it changes
