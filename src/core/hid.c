@@ -200,13 +200,12 @@ int hid_parse(struct hid_pointer *list, int max, const uint8_t *descriptor, size
     for (int i = 0; i < 256; i++)
         if (p.bits[i] > longest) longest = p.bits[i];
     for (int i = 0; i < found; i++) {
-        struct hid_pointer h = list[i];
-        bool moves = h.x.bits && h.y.bits, clicks = h.buttons.bits || h.wheel.bits || h.sideways.bits;
-        list[i].bytes = 0;
-        if (!moves && (h.kind != HID_MOUSE || h.x.bits || h.y.bits || h.touch.bits || !clicks)) continue;
-        if (h.contact.count != 1 || !h.touch.bits) h.contact = (struct hid_field){ 0 };                // the first finger is enough
-        h.bytes = (longest + 7) / 8;                           // a USB request has to be that long, whatever comes
-        list[good++] = h;
+        struct hid_pointer *h = &list[i];
+        bool moves = h->x.bits && h->y.bits, clicks = h->buttons.bits || h->wheel.bits || h->sideways.bits;
+        if (!moves && (h->kind != HID_MOUSE || h->x.bits || h->y.bits || h->touch.bits || !clicks)) continue;
+        if (h->contact.count != 1 || !h->touch.bits) h->contact.bits = h->contact.count = 0;           // the first finger is enough
+        list[good] = *h;
+        list[good++].bytes = (longest + 7) / 8;                // a USB request has to be that long, whatever comes
     }
     return good;
 }
