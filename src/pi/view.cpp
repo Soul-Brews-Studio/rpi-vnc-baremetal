@@ -89,6 +89,7 @@ static void show_all(void)
 
 static struct desk desk;
 static struct canvas still;                                    // the desktop without what moves
+static bool there;                                             // the desktop is on the monitor. When a connection ends, the last picture stays until the next second
 static bool starting;                                          // the first seconds: the cat, and not yet the desktop
 
 static const struct canvas *wall(int step, bool trouble)       // a picture for what goes on
@@ -139,6 +140,7 @@ static void waiting(void)
         desk_move(&screen, &still, &desk, now(), &a, &b);
     }
     show({ 0, 0, screen.w, screen.h });
+    there = still.px;
     if (strcmp(said, told)) say("on the screen: %s", strcpy(told, said));              // once, and when it is really there
 }
 
@@ -201,6 +203,7 @@ static void host_updated(void *)
     sizes = 0;
     if (complete || (missing > 0 && !after(resized + 5000))) return;
     complete = drawn = true;
+    there = false;
     *told = 0;
     show_all();
     say("PICTURE on the screen: %s, \"%s\", %dx%d shown as %dx%d", server, vnc.name, vnc.w, vnc.h, scale.dw, scale.dh);
@@ -385,7 +388,7 @@ void view(const struct settings *s)
             moved = ms();
             quiet = 0;
         }
-        if (!drawn && (starting || still.px) && after(moving)) {
+        if (!drawn && (starting || there) && after(moving)) {
             move();
             moving = ms() + 50;
             quiet = 0;

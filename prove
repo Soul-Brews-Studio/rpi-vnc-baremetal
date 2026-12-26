@@ -176,8 +176,16 @@ def server(pi):
     time.sleep(1)
     pi.message("server-not-there", "no VNC server runs on it")
     pi.back("server not there when the Pi starts, comes later", lambda: pi.run("server", "start"))
+    pi.run("shot", pi.dir / "last.png")
+    looks = []
+    watch = threading.Thread(target=lambda: looks.append(pi.exec("/usr/bin/python3 -I /lab/tools/steady.py 4 /pi/last.png").strip()))
+    watch.start()
+    time.sleep(1)
     pi.run("server", "stop")
-    time.sleep(6)
+    watch.join()
+    # One look may meet the moment in which the desktop is copied to the monitor
+    pi.say(bool(re.search(r" [01] of them without", looks[0])), f"the server goes: the monitor has its last picture, then the whole desktop, never a mixture: {looks[0]}")
+    time.sleep(3)
     pi.message("server-down", "no VNC server runs on it")
     pi.back("server down for 6 s", lambda: pi.run("server", "start"))
     pi.back("server restarts at once", lambda: (pi.run("server", "stop"), pi.run("server", "start")))

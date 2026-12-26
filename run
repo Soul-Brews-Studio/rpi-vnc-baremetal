@@ -2,7 +2,7 @@
 """The image from ./build, in an emulated Raspberry Pi 4 Model B (QEMU), with a test computer whose screen it finds and shows.
 
   run up [WxH]             new SD card, power on; ends when the picture is on the Pi's screen. WxH: the size of its monitor (1280x720)
-  run new [WxH]            new SD card, but no power yet: time for "set" and "cable out"
+  run new [WxH]            new SD card, but no power yet: time for "set"
   run new --only LOGIN     the same, but nobody except this Tailscale login can open its screen (run view, or run view --window)
   run ps                   what runs
   run shot [FILE.png]      the Pi's screen, taken from QEMU's own display
