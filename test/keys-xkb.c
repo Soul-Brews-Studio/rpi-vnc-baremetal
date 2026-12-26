@@ -102,6 +102,18 @@ static uint32_t alone(const struct reference *r, int code)     // what the key i
     return xkb_keymap_key_get_syms_by_level(r->map, code, 0, 0, &symbols) == 1 ? *symbols : 0;
 }
 
+static uint32_t without(const struct reference *r, int code)    // ... or now, but with neither Shift nor Ctrl nor Alt
+{
+    xkb_mod_mask_t mods = xkb_state_serialize_mods(r->state, XKB_STATE_MODS_EFFECTIVE);
+    for (int i = 0; i < 3; i++)
+        mods &= ~(1u << xkb_keymap_mod_get_index(r->map, (const char *[]){ XKB_MOD_NAME_SHIFT, XKB_MOD_NAME_CTRL, XKB_MOD_NAME_ALT }[i]));
+    struct xkb_state *state = xkb_state_new(r->map);
+    xkb_state_update_mask(state, mods, 0, 0, 0, 0, xkb_state_serialize_layout(r->state, XKB_STATE_LAYOUT_EFFECTIVE));
+    uint32_t keysym = xkb_state_key_get_one_sym(state, code);
+    xkb_state_unref(state);
+    return keysym;
+}
+
 static bool is_modifier(uint32_t keysym)                       // IsModifierKey() of Xutil.h
 {
     return (keysym >= XKB_KEY_Shift_L && keysym <= XKB_KEY_Hyper_R) || keysym == XKB_KEY_Num_Lock ||
@@ -118,6 +130,8 @@ static void reference_key(struct reference *r, int usage, bool down, struct list
         *keysym = 0;
         if (usage == 0x16 && active(r, XKB_MOD_NAME_CTRL) && active(r, XKB_MOD_NAME_ALT)) out->stats++;
         else *keysym = xkb_state_key_get_one_sym(r->state, *code);
+        // On purpose: what is a command for the X server at this keyboard, like XF86Switch_VT_2, goes out as the key itself
+        if (*keysym >> 8 == 0x1008fe) *keysym = without(r, *code);
         // On purpose: where the right Alt key is AltGr or Hangul, it is not Alt. XKB changes the layout on Shift and that key,
         // if the first of the two layouts has it; but Shift+AltGr is needed for the fourth level
         uint32_t plain = alone(r, *code);
