@@ -1,6 +1,7 @@
 """hostileserver.py hostile | flood | flap | silent: a VNC server that means harm, or has a fault.
 hostile: in turn, one connection each: a screen of 0x0; one of 65535x65535; a picture that lies outside of its screen; one in an encoding
-         that the viewer never asked for (TRLE); one that is made of zeros only and unpacks to far more than it says; one that never ends.
+         that the viewer never asked for (TRLE); one that is made of zeros only and unpacks to far more than it says; one that never ends;
+         a screen that gets another size 65535 times in one update.
 flood:   it sends small pictures as fast as it can, and never reads what the viewer says, so that all of it has to wait somewhere.
 flap:    it hangs up after every first picture.
 silent:  it wants a password, gets one, and never says whether it is right."""
@@ -17,6 +18,7 @@ HARM = [
     ((64, 64), update(rectangle(0, 0, 64, 64, 15) + b"\x80" + b"\xff" * 5000)),
     ((64, 64), update(rectangle(0, 0, 64, 64, 16) + struct.pack(">I", len(zeros)) + zeros)),
     ((64, 64), update(rectangle(0, 0, 64, 64, 16) + struct.pack(">I", 0xffffffff) + zlib.compress(b"\x80" * 100000))),
+    ((64, 64), update(*(rectangle(0, 0, 7680, 4320 - i % 2, -223) for i in range(65535)))),
 ]
 
 
