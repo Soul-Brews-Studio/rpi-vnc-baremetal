@@ -11,18 +11,18 @@ independently. [What was tested, with pictures and logs](https://github.com/Soul
 | | this one | [rpi-vnc-boot](https://github.com/Soul-Brews-Studio/rpi-vnc-boot) |
 |---|---|---|
 | Under the viewer | nothing: [Circle](https://github.com/rsta2/circle), a C++ library, is part of the program | Raspberry Pi OS Lite, 64 bit |
-| Remote picture after power-on, in the emulator (Pi 4) | 2 to 5 seconds | 31 to 40 seconds |
-| Image to download, compressed | 1.4 MB | 624 MB |
+| Remote picture in the emulator (Pi 4), without the time of the firmware | 2 to 5 seconds | 31 to 40 seconds |
+| Image, compressed | 1.4 MB; there is no download, `just build` makes it | 624 MB |
 | Models | Pi 4 Model B | Pi 3 and 4 emulated; the base image supports more |
 | Network | cable | cable or Wi-Fi |
 | Encryption (TLS), SSH | no | yes |
 
-A real Pi runs its own firmware before our program starts. That time is not in the table, because it was not measured.
+A real Pi runs its own firmware before our program starts. How long that takes was not measured.
 
 ## Try it without a Pi
 
-You need Linux with docker, git and Python. [just](https://just.systems) is only for the short commands: each recipe is one line around
-`./build`, `./run` or `./prove`.
+You need Linux on a 64-bit x86 processor, with git, Python and a current docker that has buildx. [just](https://just.systems) is only for
+the short commands: each recipe is one line around `./build`, `./run` or `./prove`.
 
 ```
 just build     # everything from the sources; the first time it also compiles QEMU
@@ -48,8 +48,9 @@ behind the Pi there is no such link unless you ask for it.
 The monitor shows a message until the picture is there.
 [When it stays black, or says why there is no picture](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/When-it-does-not-work)
 
-**Keys:** Ctrl+Alt+S shows and hides the panel. With two layouts, like `keyboard = us,th`, Alt+Shift changes between them; where the right
-Alt key is AltGr, use the left one. Everything else goes to the other computer, unless `view_only = yes`.
+**Keys:** Ctrl+Alt+S shows and hides the panel; S is the key where a US keyboard has it. With two layouts, like `keyboard = us,th`,
+Alt+Shift changes between them; where the right Alt key is AltGr, use the left one. Everything else goes to the other computer, unless
+`view_only = yes`.
 
 ## Not encrypted
 
@@ -75,7 +76,7 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [src/core/find.c](src/core/find.c) | asks the network which computers offer their screen (mDNS) |
 | [src/core/keys.c](src/core/keys.c), [hid.c](src/core/hid.c), [mouse.c](src/core/mouse.c) | from what USB devices say to keys and pointer |
 | [src/core/scale.c](src/core/scale.c), [draw.c](src/core/draw.c), [waiting.c](src/core/waiting.c) | fits the picture to the monitor; letters; the words while there is no picture |
-| [patches/circle.patch](patches/circle.patch), [tools/qemu.patch](tools/qemu.patch) | what we corrected in Circle and in QEMU |
+| [patches/](patches/), [tools/qemu.patch](tools/qemu.patch) | what we corrected in Circle and in QEMU |
 
 `src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
 new emulated Pis, about 60 cases in three minutes. `keymaps.c` and `font.c` are made by scripts in [tools/](tools/).
@@ -87,4 +88,4 @@ Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-bare
 
 ## Licence
 
-GPL-3.0-or-later. The parts of the image and where their sources are: [LICENCES.md](LICENCES.md). Not a product of Raspberry Pi Ltd.
+GPL-3.0-or-later. The parts of the image and where their sources are: [LICENCES.md](LICENCES.md); the card has the licence texts. Not a product of Raspberry Pi Ltd.
