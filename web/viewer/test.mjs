@@ -63,6 +63,194 @@ const key = async (letter, code, modifiers = 0) => {
 };
 const pixel = (x, y) => run(`Array.from(document.getElementById('screen').getContext('2d').getImageData(${x}, ${y}, 1, 1).data)`);
 
+const shows = () => run('catlab.machine?._on_screen()');       // 0 the start, 1 the desktop, 2 the remote screen
+const tap1 = async (x, y) => {                                 // a click with the mouse, as a hand does it
+  await mouse('mouseMoved', x, y);
+  await mouse('mousePressed', x, y, 1);
+  await mouse('mouseReleased', x, y);
+  await sleep(250);
+};
+const drag = async (x, y, to_x, to_y) => {
+  await mouse('mouseMoved', x, y);
+  await mouse('mousePressed', x, y, 1);
+  for (let i = 1; i <= 10; i++) await mouse('mouseMoved', x + (to_x - x) * i / 10, y + (to_y - y) * i / 10, 1);
+  await mouse('mouseReleased', to_x, to_y);
+  await sleep(250);
+};
+const red = async (x, y) => (await pixel(x, y)).join() === '255,95,87,255';            // the button that closes a window in the front
+const chord = async letter => {                                // Ctrl+Alt+LETTER
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Control', code: 'ControlLeft', modifiers: 2 });
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Alt', code: 'AltLeft', modifiers: 3 });
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: letter, code: 'Key' + letter.toUpperCase(), modifiers: 3 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: letter, code: 'Key' + letter.toUpperCase(), modifiers: 3 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', modifiers: 2 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft' });
+  await sleep(250);
+};
+
+async function desktop() {                                     // Cat Lab OS under the mouse, with the card as it is: "desktop = yes"
+  // All that the demo computer hears from now on: [x, y, buttons] and [key, 1 or 0]
+  await run(`(() => {
+    const send = catlab.network.send.bind(catlab.network);
+    window.heard = [];
+    catlab.network.send = b => {
+      if (b[0] === 5 && b.length === 6) heard.push([b[2] << 8 | b[3], b[4] << 8 | b[5], b[1]]);
+      if (b[0] === 4 && b.length === 8) heard.push([(b[4] << 24 | b[5] << 16 | b[6] << 8 | b[7]) >>> 0, b[1]]);
+      send(b);
+    }; })()`);
+  const heard = async () => { const h = await run('heard.splice(0)'); return h; };
+  await until('is ready,');
+  await sleep(15000);
+  check('the desktop stays, 15 s after the picture is ready', await shows() === 1 && !(await log()).includes('PICTURE'));
+  check('the window of the server is there', await red(98, 137));
+  await shot('20-desktop');
+
+  const under = await pixel(903, 566), seen = async () => (await pixel(903, 566)).join() !== under.join();
+  await mouse('mouseMoved', 700, 540);
+  check('one pointer: that of Cat Lab OS, and none of the browser', await run(`getComputedStyle(document.getElementById('screen')).cursor`) === 'none');
+  await mouse('mouseMoved', 901, 561);
+  await sleep(150);
+  const there = await seen();
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+  await sleep(150);
+  check('it is where the mouse is, and it goes when the mouse leaves', there && !await seen());
+
+  await drag(346, 137, 446, 187);
+  check('a window can be dragged', await red(198, 187) && !await red(98, 137));
+  await drag(446, 187, 20, 700);
+  await mouse('mouseMoved', 640, 580);
+  await sleep(200);
+  await shot('21-dragged-to-the-edge');
+  await tap1(677, 645);
+  await drag(60, 591, 486, 187);                               // held at another place: so it goes back to where it was
+  await tap1(219, 187);
+  check('yellow puts it into the dock', !await red(198, 187));
+  await tap1(677, 645);
+  const back = await red(198, 187);
+  check('and the dock gives it back', back);
+  await tap1(240, 187);
+  await shot('22-large');
+  check('green makes it large', await red(22, 49) && !await red(198, 187));
+  await tap1(64, 49);
+  check('and back', await red(198, 187));
+  await tap1(198, 187);
+  check('red closes it', !await red(198, 187));
+  for (const x of [525, 601, 753, 677]) await tap1(x, 645);
+  check('the dock opens all four, the last one is in front', await red(98, 137));
+  await mouse('mouseMoved', 119, 137);
+  await sleep(200);
+  await shot('23-four-windows');
+  await tap1(760, 320);
+  check('a click brings another one to the front', await red(662, 319) && !await red(98, 137));
+
+  await tap1(80, 15);
+  const blue = async () => { const p = await pixel(20, 85); return p[2] > 200 && p[0] < 60; };
+  await mouse('mouseMoved', 120, 85);
+  await sleep(200);
+  check('the menu', await blue());
+  await shot('24-menu');
+  await run(`document.getElementById('screen').focus()`);
+  await key('Escape', 'Escape');
+  await sleep(200);
+  check('Esc closes it', !await blue());
+  await tap1(80, 15);
+  await tap1(120, 55);
+  check('About Cat Lab OS', await red(422, 169));
+  await shot('25-about');
+  await tap1(422, 169);
+  const wall = (await pixel(1003, 100)).join();
+  await tap1(80, 15);
+  await tap1(120, 115);
+  const panel = await pixel(1003, 100);
+  check('the panel, from the menu', panel[0] < 90 && panel.join() !== wall, `${wall} ${panel}`);
+  await tap1(80, 15);
+  await tap1(120, 115);
+  check('and off again', (await pixel(1003, 100)).join() === wall);
+
+  await run(`document.getElementById('screen').focus()`);
+  for (const c of 'secret') await key(c, 'Key' + c.toUpperCase());
+  await key('Enter', 'Enter');
+  await sleep(200);
+  const leaked = await heard();
+  check('nothing of all that has reached the demo computer', !leaked.length && await run('catlab.demo.desktop.text') === '', JSON.stringify(leaked));
+
+  await tap1(677, 645);                                        // the window of the server, and in it the only one that there is
+  await mouse('mouseMoved', 300, 318);
+  await sleep(200);
+  await shot('26-over-a-server');
+  await tap1(300, 318);
+  await until('PICTURE on the screen', 5);
+  check('a click on a server shows its screen', await shows() === 2);
+  let h = await heard();
+  check('that click is not one there', h.length > 0 && h.every(e => e.length === 3 && !e[2]), JSON.stringify(h));
+
+  // To the desktop while a button and a key are down
+  await mouse('mouseMoved', 400, 550);
+  await mouse('mousePressed', 400, 550, 1);
+  await mouse('mouseMoved', 420, 560, 1);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'x', code: 'KeyX', text: 'x' });
+  await sleep(100);
+  await chord('d');
+  check('Ctrl+Alt+D goes back to the desktop', await shows() === 1);
+  h = await heard();
+  const down = {};
+  for (const e of h) if (e.length === 2) down[e[0]] = e[1];
+  const mice = h.filter(e => e.length === 3);
+  check('the button and all keys are let go there', mice.some(e => e[2] === 1) && mice.at(-1)[2] === 0 && down[0x78] === 0 && down[0xffe3] === 0 && down[0xffe9] === 0, JSON.stringify(h));
+  check('the D is not sent', !(0x64 in down) && await run('catlab.demo.desktop.text') === 'x');
+  await mouse('mouseMoved', 500, 400, 1);
+  await sleep(900);                                            // long enough for a key to repeat
+  await mouse('mouseReleased', 500, 400);
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'x', code: 'KeyX' });
+  await sleep(200);
+  h = await heard();
+  check('and what the hand still does is not heard there', !h.length && await run('catlab.demo.desktop.text') === 'x', JSON.stringify(h));
+  await run('catlab.demo.desktop.text = ""');
+
+  let from = (await log()).length;
+  await tap1(284, 360);
+  check('"Show it" is there at once', (await log()).slice(from).includes('PICTURE') && await shows() === 2);
+  await click('desk');
+  await sleep(300);
+  check('the button Desktop', await shows() === 1 && await run(`document.getElementById('desk').textContent`) === 'Remote screen');
+  await shot('27-back-on-the-desktop');
+  await click('desk');
+  await sleep(300);
+  check('the button Remote screen', await shows() === 2 && await run(`document.getElementById('desk').textContent`) === 'Desktop');
+  await click('desk');
+  await sleep(300);
+  await tap1(753, 645);
+  await tap1(80, 15);
+  await tap1(120, 85);
+  check('the menu shows the remote screen, too', await shows() === 2);
+  await click('desk');
+  await sleep(300);
+
+  // What happens to the connection while the desktop is there
+  from = (await log()).length;
+  await click('cable');
+  await until('the network cable is out', 20, from);           // that is the end of the connection, too
+  await sleep(300);
+  await shot('28-desktop-cable-out');
+  await click('cable');
+  await until('is ready,', 30, from);
+  check('the cable out and in: the desktop stays, and connects again by itself', await shows() === 1 && !(await log()).slice(from).includes('PICTURE'));
+  await tap1(677, 645);
+  from = (await log()).length;
+  await click('server');
+  await sleep(300);
+  await tap1(300, 318);
+  await until('no VNC server runs on it', 20, from);
+  await sleep(300);
+  await shot('29-the-server-is-gone');
+  check('a server that is gone: the desktop says so and stays', await shows() === 1);
+  await click('server');
+  await until('is ready,', 30, from);
+  await sleep(1500);
+  check('and it is not pulled away later', await shows() === 1);
+  await run('heard.length = 0');
+}
+
 try {
   await send('Page.navigate', { url: page });
   await until('monitor:');
@@ -70,8 +258,17 @@ try {
   await shot('1-start');
   await until('Waiting for the remote screen');
   await shot('2-waiting');
-  await until('PICTURE on the screen');
-  const began = (await log()).match(/\[ *([\d.]+)\] PICTURE/)[1];
+  await desktop();
+
+  // From here on a card with "desktop = no": the remote screen comes by itself
+  let from = (await log()).length;
+  const boot = async change => {
+    from = (await log()).length;
+    await run(`(() => { const f = document.getElementById('file'); f.value = f.value${change}; document.getElementById('card').requestSubmit(); })()`);
+  };
+  await boot(`.replace(/^desktop =.*$/m, 'desktop = no')`);
+  await until('PICTURE on the screen', 20, from);
+  const began = (await log()).slice(from).match(/\[ *([\d.]+)\] PICTURE/)[1];
   check('the picture comes', true, `${began} s after power-on`);
   await sleep(400);
   await shot('3-picture');
@@ -118,7 +315,7 @@ try {
   })()`);
   check('speed', speed.turns > 20, `${speed.turns.toFixed(1)} pictures/s of the browser, ${speed.updates.toFixed(1)} new pictures/s from the server; for each, the program needs ${speed.ms.toFixed(2)} ms and the demo computer ${speed.server.toFixed(2)} ms`);
 
-  let from = (await log()).length;
+  from = (await log()).length;
   await click('panel');
   await until('CPU ', 5, from);
   await sleep(1500);
@@ -163,10 +360,6 @@ try {
   check('the keyboard of a phone', await run('catlab.demo.desktop.text') === 'Hello Cat? 3!', JSON.stringify(await run('catlab.demo.desktop.text')));
 
   // Another card: a larger monitor, so the picture is scaled; a second keyboard layout; the panel from the start
-  const boot = async change => {
-    from = (await log()).length;
-    await run(`(() => { const f = document.getElementById('file'); f.value = f.value${change}; document.getElementById('card').requestSubmit(); })()`);
-  };
   await boot(`.replace(/^resolution =.*$/m, 'resolution = 1920x1080').replace(/^keyboard =.*$/m, 'keyboard = us,th').replace(/^stats =.*$/m, 'stats = yes')`);
   await until('shown as 1920x1080', 30, from);
   await run(`document.getElementById('screen').focus()`);
@@ -274,6 +467,25 @@ try {
   }
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
   await sleep(300);
+  // The power has just come on. With "desktop = no" the picture would come by itself, but not to a finger that is busy with the desktop
+  from = (await log()).length;
+  for (let i = 0; i < 100 && await shows() !== 1; i++) await sleep(50);
+  check('the desktop on a phone', (await words()).startsWith('Tap the icons') && await shows() === 1, await words());
+  const spot = async (x, y) => { const [px, py] = await place(x, y); return { x: px, y: py }; };
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await spot(346, 137)] });
+  for (let i = 1; i <= 5; i++) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [await spot(346 + 20 * i, 137 + 10 * i)] });
+  await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(300);
+  check('a finger drags a window', await red(198, 187));
+  await shot('30-phone-desktop');
+  await run('scrollTo(0, 0)');
+  const d = await box('desk');
+  await until('is ready,', 20, from);
+  await sleep(500);
+  check('it stays under the finger that has used it', await shows() === 1);
+  await tap(d.x, d.y + d.h / 2);
+  await sleep(300);
+  check('and the button goes to the remote screen', await shows() === 2);
   let s = await box('screen');
   await tap(s.x, s.y + s.h / 2);
   check('a phone is told how to type', (await words()).includes('tap Keyboard'), await words());

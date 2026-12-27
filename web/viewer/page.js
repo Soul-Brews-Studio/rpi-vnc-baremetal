@@ -29,6 +29,8 @@ const program = () => code ??= fetch(new URL('viewer.wasm', import.meta.url)).th
   return r.arrayBuffer();
 }).then(b => WebAssembly.compile(b));
 
+const START = 0, DESKTOP = 1, REMOTE = 2;                      // as in pi.h
+let shows = START;                                             // what is on the monitor
 let starts = 0;
 async function powerOn() {
   const start = ++starts, compiled = await program();
@@ -54,6 +56,8 @@ async function powerOn() {
 function powerOff() {
   starts++;
   machine = board = null;
+  shows = START;
+  screen.classList.remove('pointer');
   if (network.busy) network.hangUp();
   $('off').hidden = false;
   $('power').textContent = 'Power on';
@@ -75,7 +79,10 @@ function frame() {
     return;
   }
   board.after();
-  screen.classList.toggle('picture', demo.watched && !network.relay);
+  const now = machine._on_screen();
+  // The desktop and the demo computer draw a pointer themselves. Whether a real computer does, nobody knows
+  screen.classList.toggle('pointer', now === DESKTOP || (now === REMOTE && demo.watched && !network.relay));
+  if (now !== shows) shows = now, tell();
 }
 
 // ---- keyboard: the browser's names of the keys, and their numbers in USB's table
@@ -134,7 +141,11 @@ const hands = {
 
 for (const [name, down] of [['keydown', true], ['keyup', false]]) {
   screen.addEventListener(name, e => {
-    if (e.code === 'Escape') { if (down) screen.blur(); return; }
+    if (e.code === 'Escape') {                                 // the desktop closes its menu; the remote computer never gets it
+      if (down && shows === DESKTOP) hands.tap(0, 0x29);
+      if (down) screen.blur();
+      return;
+    }
     if (hands.event(e, down)) e.preventDefault();
   });
   $('soft').addEventListener(name, e => {
@@ -152,11 +163,14 @@ function tell() {                                              // who has the ke
   const soft = document.activeElement === $('soft'), taken = soft || document.activeElement === screen;
   const touch = matchMedia('(any-pointer: coarse) and (hover: none)').matches;           // a phone opens its keyboard only for a text field: not for the screen
   $('focus').firstElementChild.textContent = !machine ? 'Switch the power on to start.'
-    
+    : shows === START ? 'It is starting.'
+    : shows === DESKTOP ? `${touch ? 'Tap' : 'Click'} the icons, drag the windows. "Show it" opens the remote screen.`
     : soft ? 'What you type goes to the screen.'
     : touch ? 'Draw with a finger. To type, tap Keyboard.'
     : taken ? 'The screen has your keyboard. Press Esc to get it back.' : 'Click the screen to give it your keyboard.';
   $('release').hidden = !taken || !machine;
+  $('desk').textContent = shows === DESKTOP ? 'Remote screen' : 'Desktop';
+  $('desk').disabled = shows === START;
 }
 for (const e of [screen, $('soft')]) {
   e.addEventListener('focus', tell);
@@ -185,6 +199,8 @@ for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
     point(e);
   });
 }
+// Outside of the screen the browser has a pointer of its own: so ours goes, as if the mouse was unplugged
+screen.addEventListener('pointerleave', e => { if (e.isPrimary) machine?._usb_report(0, 0, 0, 0); });
 screen.addEventListener('contextmenu', e => e.preventDefault());
 screen.addEventListener('wheel', e => {
   if (document.activeElement !== screen) return;               // then it moves the page
@@ -206,6 +222,10 @@ $('server').onclick = () => {
   demo.on = !demo.on;
   $('server').textContent = demo.on ? 'Switch the server off' : 'Switch the server on';
   print(demo.on ? 'You switched the VNC server on' : 'You switched the VNC server off', true);
+};
+$('desk').onclick = () => {
+  if (shows === DESKTOP) machine?._show_remote();
+  else hands.tap(1 | 4, usages.KeyD);
 };
 $('panel').onclick = () => hands.tap(1 | 4, usages.KeyS);      // the panel belongs to the viewer: only it knows whether it is there
 $('power').onclick = () => {
