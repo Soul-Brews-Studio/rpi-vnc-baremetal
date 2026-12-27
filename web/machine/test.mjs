@@ -1,0 +1,239 @@
+// Checks the page in a headless Chrome, and says what it saw (node 20 needs --experimental-websocket):
+// node test.mjs FOLDER URL [size crash error memory touch time run]
+// Pictures go to FOLDER. "run" takes some minutes: it types faster than the Pi reads, and leaves the page in the background for a while.
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+
+const [folder, url, ...only] = process.argv.slice(2);
+mkdirSync(folder, { recursive: true });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let bad = 0;
+const check = (ok, what, saw = '') => { if (!ok) bad++; console.log(ok ? 'ok   ' : 'WRONG', what, saw === '' ? '' : `| ${saw}`); };
+
+async function open(at = url, { touch, before, change } = {}) {
+  const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${mkdtempSync(`${folder}/profile-`)}`, '--remote-debugging-port=0', '--no-first-run',
+    '--disable-background-networking', '--disable-gpu', '--window-size=1200,1330', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  process.on('exit', () => chrome.kill());
+  const address = await new Promise(yes => { let said = ''; chrome.stderr.on('data', d => { const m = (said += d).match(/ws:\/\/\S+/); if (m) yes(m[0]); }); });
+  const line = new WebSocket(address), waiting = new Map();
+  await new Promise(r => { line.onopen = r; });
+  let id = 0, session;
+  const send = (method, params = {}, sessionId = session) => new Promise(r => { waiting.set(++id, r); line.send(JSON.stringify({ id, method, params, sessionId })); });
+  line.onmessage = async e => {
+    const m = JSON.parse(e.data);
+    if (m.id) return waiting.get(m.id)(m.result ?? m.error);
+    if (m.method === 'Network.requestWillBeSent' && !m.params.request.url.startsWith(new URL(url).origin) && !/^(data|blob):/.test(m.params.request.url)) check(false, 'no request to another host', m.params.request.url);
+    if (m.method === 'Fetch.requestPaused') {                  // the page's program, with one thing changed
+      const { requestId } = m.params, { body } = await send('Fetch.getResponseBody', { requestId });
+      const text = change(Buffer.from(body, 'base64').toString());
+      send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: m.params.responseHeaders.filter(h => !/length/i.test(h.name)), body: Buffer.from(text).toString('base64') });
+    }
+  };
+  const target = (await send('Target.getTargets')).targetInfos.find(t => t.type === 'page').targetId;
+  session = (await send('Target.attachToTarget', { targetId: target, flatten: true })).sessionId;
+  for (const domain of ['Page', 'Network', 'Runtime']) await send(`${domain}.enable`);
+  if (change) await send('Fetch.enable', { patterns: [{ urlPattern: '*/machine.js', requestStage: 'Response' }] });
+  if (before) await send('Page.addScriptToEvaluateOnNewDocument', { source: before });
+  if (touch) {
+    await send('Emulation.setDeviceMetricsOverride', { width: 820, height: 1180, deviceScaleFactor: 1, mobile: true });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  }
+  const p = {
+    send, target,
+    ask: async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true })).result?.value,
+    state: () => p.ask('state.textContent'),
+    button: () => p.ask('power.textContent + (power.disabled ? " (off)" : "")'),
+    text: () => p.ask('cable.demo.desktop.text'),
+    log: () => p.ask('log.textContent'),
+    shot: async name => writeFileSync(`${folder}/${name}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
+    until: async (what, seconds) => { for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(200)) if (await p.ask(what)) return true; return false; },
+    mouse: async (type, x, y) => {
+      const r = JSON.parse(await p.ask('JSON.stringify(document.getElementById("screen").getBoundingClientRect())'));
+      await send('Input.dispatchMouseEvent', { type, x: r.x + x * r.width, y: r.y + y * r.height, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+    },
+    click: async (x, y) => { for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await p.mouse(type, x, y); },
+    type: async letters => {                                   // all at once: nobody waits for the page between two keys
+      const all = [];
+      for (const c of letters) for (const type of ['keyDown', 'keyUp']) all.push(send('Input.dispatchKeyEvent', { type, code: 'Key' + c.toUpperCase(), key: c }));
+      await Promise.all(all);
+    },
+    arrived: async (want, what) => {                           // the text in the notes gets there within five minutes, and stays so: no key hangs
+      const start = Date.now();
+      let text;
+      while ((text = await p.text()) !== want && Date.now() < start + 300e3) await sleep(200);
+      const after = Date.now() - start;
+      await sleep(5000);
+      text = await p.text();
+      check(text === want, what, text === want ? `within ${after} ms` : JSON.stringify(text));
+    },
+    close: () => chrome.kill(),
+  };
+  await send('Page.navigate', { url: at });
+  await sleep(1500);
+  return p;
+}
+
+const tests = {
+  async size() {
+    for (const [size, good] of [['abc', false], ['0x0', false], ['641x361', false], ['4000x3000', false], ['640x360', false], ['640x400', true], ['1920x1080', true]]) {
+      const p = await open(`${url}?size=${size}`);
+      const ready = await p.button() === 'Power on';
+      check(ready === good, `?size=${size} ${good ? 'can' : 'cannot'} be switched on`, await p.state());
+      if (good) {
+        await p.ask('power.click()');
+        await p.until('measured.picture', 90);
+        const is = await p.ask('document.getElementById("screen").width + "x" + document.getElementById("screen").height');
+        check(is === size, 'the Pi has a picture of that size', `${is} after ${await p.ask('measured.picture')} ms`);
+      }
+      p.close();
+    }
+  },
+
+  async error() {                                              // QEMU does not like its command line, and ends
+    const p = await open(url, { change: s => s.replace('bcm2835-fb.xres=${w}', 'bcm2835-fb.xres=NaN') });
+    await p.ask('power.click()');
+    check(await p.until('state.textContent.includes("stopped")', 60), 'the page notices that QEMU has ended', await p.state());
+    check(await p.button() === 'Load the page again', 'the button offers a way on', await p.button());
+    await p.shot('error');
+    p.close();
+  },
+
+  async crash() {                                              // in the middle of a run: its memory gets overwritten
+    const p = await open();
+    await p.ask('power.click()');
+    await p.until('measured.picture', 90);
+    await sleep(4000);
+    await p.ask('pi.HEAPU8.fill(255, 1 << 20, 64 << 20)');
+    check(await p.until('state.textContent.includes("stopped")', 40), 'the page notices a crash', await p.state());
+    await sleep(3000);
+    check((await p.state()).includes('stopped'), 'and goes on saying so', await p.button());
+    await p.shot('crash');
+    await p.ask('power.click()');
+    await sleep(3000);
+    await p.ask('power.click()');
+    check(await p.until('measured.picture', 90), 'after "Load the page again" it starts again', await p.state());
+    p.close();
+  },
+
+  async memory() {                                             // the browser has none left for the page
+    const p = await open(url, { before: 'WebAssembly.Memory = function () { throw new RangeError("could not allocate memory"); };' });
+    await p.ask('power.click()');
+    check(await p.until('state.textContent.includes("did not work")', 40), 'the page says that there is no memory', await p.state());
+    check(await p.button() === 'Power on', 'and can be tried again', await p.button());
+    p.close();
+  },
+
+  async touch() {
+    const p = await open(url, { touch: true });
+    check(await p.ask('typing.offsetWidth === 0'), 'no Keyboard button while the power is off');
+    await p.ask('power.click()');
+    check(await p.until('measured.desktop', 400), 'the desktop comes');
+    await p.until('log.textContent.includes("points at a place")', 60);
+    await sleep(3000);
+    check(await p.ask('typing.offsetWidth > 0'), 'a Keyboard button, as the demo desktop says');
+    await p.shot('touch-hint');
+    const at = JSON.parse(await p.ask('typing.scrollIntoView({ block: "center" }), JSON.stringify(typing.getBoundingClientRect())'));
+    await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x + 20, y: at.y + 20 }] });
+    await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(500);
+    check(await p.ask('document.activeElement === soft'), 'a tap on it opens the keyboard of the device');
+    for (const c of 'Meow, 7 Cats!') await p.send('Input.insertText', { text: c });
+    await p.arrived('Meow, 7 Cats!', 'the text arrives');
+    await p.shot('touch-typed');
+    p.close();
+  },
+
+  async time() {                                               // only how long it takes
+    const p = await open();
+    await p.ask('power.click()');
+    await p.until('measured.desktop || state.textContent.includes("stopped")', 240);
+    await sleep(6000);
+    check(await p.ask('measured.desktop'), 'the desktop comes', await p.ask('JSON.stringify(measured)'));
+    await p.until('log.textContent.includes("points at a place")', 60);
+    await p.click(0.3, 0.2);
+    await sleep(3000);
+    await p.type('a');
+    await p.arrived('a', 'one letter');
+    await p.type('thequickbrownfoxjumps');
+    await p.arrived('athequickbrownfoxjumps', '21 letters at once');
+    console.log(await p.state());
+    console.log(await p.log());
+    await p.shot('time');
+    p.close();
+  },
+
+  async run() {
+    const p = await open(), states = new Set();
+    // looks at the canvas itself, in the moment when the page says that there is a picture
+    await p.ask(`window.black = null; setInterval(() => {
+      if (black !== null || !measured.picture) return;
+      const c = document.createElement('canvas'); c.width = 64; c.height = 36;
+      const x = c.getContext('2d'); x.drawImage(document.getElementById('screen'), 0, 0, 64, 36);
+      black = !x.getImageData(0, 0, 64, 36).data.some((v, i) => i % 4 < 3 && v > 64);
+    }, 5); power.click()`);
+    await sleep(2500);
+    await p.shot('run-starting');
+    await p.click(0.5, 0.5);                                   // hands on a Pi that does not listen yet
+    await p.type('early');
+    for (let i = 0; i < 300; i++) await p.mouse('mouseMoved', 0.2 + i / 1000, 0.5);
+    check(await p.until('black !== null', 120) && await p.ask('black') === false, 'the first picture is not a black one', `${await p.ask('measured.picture')} ms after the click`);
+    await p.shot('run-first');
+    let half = false;
+    for (const end = Date.now() + 400e3; Date.now() < end && !await p.ask('measured.desktop'); await sleep(500)) {
+      const state = await p.state();
+      states.add(state.replace(/\d+ of/, 'n of'));
+      if (!half && /: [1-9]\d* of/.test(state)) { half = true; await p.shot('run-progress'); }
+    }
+    check([...states].some(s => s.includes('n of')), 'it tells how much of the first remote picture has come', [...states].join(' / '));
+    check(await p.ask('measured.desktop'), 'the desktop of the demo computer', `${await p.ask('measured.desktop')} ms after the click`);
+    await sleep(5000);
+    await p.until('log.textContent.includes("points at a place")', 60);
+    let want = '';
+    await p.arrived(want, 'what was typed before the Pi had a keyboard does not come later');
+    await p.click(0.3, 0.2);
+    for (const word of ['thequickbrownfoxjumps', 'overthelazydog', 'thequickbrownfoxjumpsoverthelazydogandawaythequickbrownfoxjumpsoverthelazydogandaway']) {
+      await p.type(word);
+      want += word;
+      await p.arrived(want, `${word.length} letters at once`);
+    }
+    await p.shot('run-typed');
+    // a line with 600 points, and keys behind it
+    await p.click(0.137, 0.6);
+    await p.ask(`(() => {
+      const s = document.getElementById('screen'), r = s.getBoundingClientRect(); s.setPointerCapture = () => { };
+      const e = (type, x, y) => s.dispatchEvent(new PointerEvent(type, { clientX: r.left + x * r.width, clientY: r.top + y * r.height, button: 0, pointerId: 1, bubbles: true }));
+      e('pointerdown', 0.1, 0.8); for (let i = 0; i < 600; i++) e('pointermove', 0.1 + 0.25 * i / 600, 0.8 + 0.06 * Math.sin(i / 40)); e('pointerup', 0.35, 0.8); e('pointermove', 0.2, 0.95);
+    })()`);
+    await p.type('meow');
+    want += 'meow';
+    await p.arrived(want, 'keys behind 600 movements of the mouse');
+    await sleep(3000);
+    await p.shot('run-drawn');
+    const at = (x, y) => p.ask(`[...document.getElementById('screen').getContext('2d').getImageData(${x} * 1280, ${y} * 720, 1, 1).data].slice(0, 3).join()`);
+    const line = await at(0.225, 0.8), paper = await at(0.25, 0.9);
+    check(line !== '255,255,255' && paper === '255,255,255', 'the line goes from where the button went down to where it came up', `colours ${line} and ${paper}`);
+    // in the background
+    const { targetId } = await p.send('Target.createTarget', { url: 'about:blank' }, undefined);
+    await p.send('Target.activateTarget', { targetId }, undefined);
+    await sleep(2000);
+    const hidden = await p.ask('document.visibilityState'), frames = await p.ask('cable.frames.to');
+    await sleep(120e3);
+    check(hidden === 'hidden', 'the page was in the background for two minutes', `${await p.ask('cable.frames.to') - frames} frames to the Pi`);
+    await p.send('Target.closeTarget', { targetId }, undefined);
+    await p.send('Target.activateTarget', { targetId: p.target }, undefined);
+    await sleep(1000);
+    await p.click(0.3, 0.2);
+    await p.type('back');
+    want += 'back';
+    await p.arrived(want, 'what is typed right after the return arrives');
+    const log = await p.log();
+    check(!log.includes('ended after'), 'the connection has held', log.split('\n').filter(l => /ended after|PICTURE/.test(l)).join(' / '));
+    await p.shot('run-end');
+    console.log(await p.ask('JSON.stringify(measured)'), await p.state());
+    console.log(log);
+    p.close();
+  },
+};
+for (const name of only.length ? only : Object.keys(tests)) { console.log(`-- ${name}`); await tests[name](); }
+console.log(bad ? `${bad} WRONG` : 'all good');
+process.exit(bad ? 1 : 0);

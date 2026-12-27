@@ -2,8 +2,8 @@ What the emulated Raspberry Pi 4 gets so that it fits into a web page. It comes 
 
 - hw/arm/raspi4b.c: the board with 1 GB instead of 2 GB (a real one: revision a03111), so that a tab needs less memory.
 - hw/arm/bcm2838.c: cores 1 to 3 stay off. Cat Lab OS uses one; the others would only run a waiting loop, each in a thread of its own.
-- hw/misc/bcm2835_powermgt.c: the watchdog waits 10 times as long. A busy computer took more than its 15 s to unpack a picture.
 - hw/display/bcm2835_fb.c: tells net/page.c where the picture is.
+- hw/input/hid.c: tells it where keyboard and tablet keep what the Pi has not read yet, so that nothing gets lost there.
 - configs/meson/emscripten.txt: memory of the page, and what of it JavaScript may see.
 
 diff -ru a/configs/meson/emscripten.txt b/configs/meson/emscripten.txt
@@ -64,18 +64,23 @@ diff -ru a/hw/display/bcm2835_fb.c b/hw/display/bcm2835_fb.c
      s->lock = false;
  }
  
-diff -ru a/hw/misc/bcm2835_powermgt.c b/hw/misc/bcm2835_powermgt.c
---- a/hw/misc/bcm2835_powermgt.c
-+++ b/hw/misc/bcm2835_powermgt.c
-@@ -25,7 +25,7 @@
- #define V_RSTS_POWEROFF 0x555 /* Linux uses partition 63 to indicate halt. */
- #define R_WDOG 0x24
- #define V_WDOG_TIME_MASK 0xfffff
--#define WDOG_TICKS_PER_SECOND 65536
-+#define WDOG_TICKS_PER_SECOND 6553       /* 10 times as patient: this Pi is slow */
+diff -ru a/hw/input/hid.c b/hw/input/hid.c
+--- a/hw/input/hid.c
++++ b/hw/input/hid.c
+@@ -525,10 +525,13 @@
+     .sync  = hid_pointer_sync,
+ };
  
- static void bcm2835_powermgt_expire(void *opaque)
++void page_hid(HIDState *hs);                /* net/page.c */
++
+ void hid_init(HIDState *hs, int kind, HIDEventFunc event)
  {
+     hs->kind = kind;
+     hs->event = event;
++    page_hid(hs);
+ 
+     if (hs->kind == HID_KEYBOARD) {
+         hs->s = qemu_input_handler_register((DeviceState *)hs,
 diff -ru a/net/meson.build b/net/meson.build
 --- a/net/meson.build
 +++ b/net/meson.build
