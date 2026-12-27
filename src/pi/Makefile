@@ -12,6 +12,8 @@ TARGET = kernel8-rpi3
 DEFINE += -DWIFI
 PI += wifi
 ART = alone.art
+# A fault of this processor, erratum 843419: the linker keeps away from it
+LDFLAGS += --fix-cortex-a53-843419
 WLANLIBS = $(addprefix $(CIRCLEHOME)/addon/, wlan/hostap/wpa_supplicant/libwpa_supplicant.a wlan/libwlan.a fatfs/libfatfs.a SDCard/libsdcard.a)
 endif
 
