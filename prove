@@ -735,12 +735,17 @@ def wifi(pi):
     pi.say(good and keys == HELLO and len(pi.pictures()) == 1, f"the network changes its keys every 4 s, for 25 s: {len(pi.pictures())} picture, then the server's "
            f"picture changes: {pixels}; typed, the server got: {' '.join(keys)}")
 
-    pi.run("power", "off")
-    pi.run("power", "on", "noise=20")
-    pi.wait("picture", "PICTURE on the screen", 90)
-    pi.run("server", "picture", 444)
+    noise = lambda n: pi.qemu(("qom-set", {"path": "/machine/soc/wlan", "property": "noise", "value": n}))
+    noise(5)
+    looks = []
+    for n in range(440, 450):
+        pi.run("server", "picture", n)
+        looks.append(pi.same()[0])
+    noise(0)
+    pi.run("server", "picture", 555)
     good, pixels = pi.same()
-    pi.say(good, f"20 of 1000 transfers to the chip are damaged: picture after {pi.pictures()[-1]} s; {pixels}")
+    pi.say(all(looks) and good, f"5 of 1000 commands for the chip get lost: {looks.count(True)} of 10 pictures arrive; without that: {pixels}; "
+           f"{len(pi.pictures())} connection{'s' * (len(pi.pictures()) != 1)}")
 
     pi.again("wifi_password = " + subprocess.run([sys.executable, "-I", "-c", "import hashlib; print(hashlib.pbkdf2_hmac('sha1', b'warm paws', b'cat lab', 4096, 32).hex())"],
                                                 text=True, capture_output=True).stdout.strip())
