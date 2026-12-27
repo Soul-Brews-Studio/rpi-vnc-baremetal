@@ -36,7 +36,7 @@ sources() {
 
 page() {
   local kernel=${KERNEL:-$top/.work/out/kernel8-rpi4.img} card=${CARD:-$top/.work/out/rpi-vnc-baremetal.img}
-  cp "$here"/{index.html,SOURCE.txt} "$here"/machine.{js,css} "$here"/cable.js "$top"/web/viewer/demo.js "$top"/src/art/catlab-cat.svg "$out/"
+  cp "$here"/{index.html,SOURCE.txt} "$here"/machine.{js,css} "$here"/cable.js "$top"/web/viewer/demo.js "$top"/web/viewer/{cat,icon}.png "$out/"
   cp "$work/out-${MODE:-jit}"/qemu-system-aarch64.* "$out/"
   cp "$kernel" "$out/kernel8-rpi4.img"
   docker run --rm --user "$(id -u):$(id -g)" -v "$card:/card.img:ro" -v "$out:/out" "$(cat "$(dirname "$kernel")/../tools-tag")" \
