@@ -26,7 +26,7 @@ static const struct { const char *name; uint8_t usage; } usages[] = {          /
     { "RCtrl", 0xe4 }, { "RShift", 0xe5 }, { "RAlt", 0xe6 }, { "RWin", 0xe7 },
 };
 static const struct { const char *name; uint32_t keysym; } keysyms[] = {       // as in X11; what is in ASCII stands for itself
-    { "sterling", 0xa3 }, { "acute", 0xb4 }, { "Udiaeresis", 0xdc }, { "agrave", 0xe0 }, { "eacute", 0xe9 }, { "division", 0xf7 },
+    { "sterling", 0xa3 }, { "acute", 0xb4 }, { "Udiaeresis", 0xdc }, { "agrave", 0xe0 }, { "eth", 0xf0 }, { "eacute", 0xe9 }, { "division", 0xf7 },
     { "udiaeresis", 0xfc }, { "Cyrillic_yeru", 0x6d9 }, { "Cyrillic_ze", 0x6da }, { "Greek_OMEGA", 0x7d9 },
     { "Thai_kokai", 0xda1 }, { "Thai_khorakhang", 0xda6 }, { "Thai_fofan", 0xdbf }, { "Thai_ru", 0xdc4 },
     { "Thai_hohip", 0xdcb }, { "EuroSign", 0x20ac }, { "AltGr", 0xfe03 }, { "ISO_Left_Tab", 0xfe20 }, { "dead_acute", 0xfe51 },
@@ -74,10 +74,11 @@ static void on_key(void *ctx, uint32_t keysym, bool down)
 }
 
 static void on_stats(void *ctx) { say(ctx, "stats"); }
+static void on_desk(void *ctx) { say(ctx, "desk"); }
 
 static bool begin(struct typing *t, const char *layout, uint32_t start)
 {
-    *t = (struct typing){ .k = { .key = on_key, .stats = on_stats, .ctx = t }, .start = start };
+    *t = (struct typing){ .k = { .key = on_key, .stats = on_stats, .desk = on_desk, .ctx = t }, .start = start };
     return keys_init(&t->k, layout);
 }
 
@@ -189,6 +190,12 @@ static void special(void)
     types("us", "S Ctrl Alt -S", "+s +Control_L +Alt_L -s");
     types("us(dvorak)", "Ctrl Alt S", "+Control_L +Alt_L stats");              // the key with S on it, whatever it types
     types("de", "Ctrl RAlt S", "+Control_L +AltGr +long_s");                   // AltGr is not Alt
+    types("us", "Ctrl Alt D -D A", "+Control_L +Alt_L -Control_L -Alt_L desk +a");          // the other computer hears that all is up ...
+    types("us", "X Ctrl Alt D @500 -X -Ctrl -Alt -D D", "+x +Control_L +Alt_L -x -Control_L -Alt_L desk +d");       // ... and no more of it
+    types("us", "RCtrl,RAlt,D same -D D", "+Control_R +Alt_R -Control_R -Alt_R desk +d");
+    types("us(dvorak)", "Ctrl Alt D", "+Control_L +Alt_L -Control_L -Alt_L desk");
+    types("de", "Ctrl RAlt D", "+Control_L +AltGr +eth");
+    types("us", "D Ctrl Alt -D", "+d +Control_L +Alt_L -d");
     types("us,th", "Alt Shift -Shift -Alt A -A", "+Alt_L -Alt_L +Thai_fofan -Thai_fofan");
     types("us,th", "Alt Shift -Shift -Alt Alt Shift -Shift -Alt A", "+Alt_L -Alt_L +Alt_L -Alt_L +a");
     types("us,th", "Shift Alt -Alt -Shift A -A", "+Shift_L -Shift_L +Thai_fofan -Thai_fofan");

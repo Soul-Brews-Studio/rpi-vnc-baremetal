@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory for a Pi 4, three times as long for an A+.
 
-  ./prove            everything: first the start times with one Pi alone, then the other cases, seven Pis side by side
-  ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late
+  ./prove            everything: first the start times with one Pi alone, then the other cases, eight Pis side by side
+  ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late | desk
                      only these parts, with a Raspberry Pi 4
   ./prove pi3a       everything with a Raspberry Pi 3 Model A+, or some parts: ./prove pi3a wifi usb. It has "wifi" and "port" instead of
                      "cable" and "usb"
@@ -636,6 +636,139 @@ def faults(pi):                                                # the rest of the
     pi.say(keys == list("back") and starts == 1, f"after all of that the program has started {starts} time{'s' * (starts != 1)}, and a keyboard types: {' '.join(keys)}")
 
 
+def desk(pi):                                                  # the desktop under a hand; all places for a monitor of 1280x720, see shell.c
+    windows = {"network": (24, 480), "address": (632, 40), "server": (76, 118), "picture": (850, 420), "about": (400, 150)}
+    dock = {"network": (526, 639), "address": (602, 639), "server": (678, 639), "picture": (754, 639)}
+    network = "Wi-Fi" if pi.a_plus else "Cable"
+
+    def front(at):                                             # is there a window with its red button lit, which only the first one has? Its place
+        time.sleep(0.4)
+        pi.run("shot", pi.dir / "look.png")
+        x, y = at
+        return pi.exec(f"/usr/bin/python3 -I -c 'from PIL import Image; print(Image.open(\"/pi/shown.png\").convert(\"RGB\").getpixel(({x + 18}, {y + 19})))'").strip() == "(255, 95, 87)"
+
+    def click(x, y):
+        pi.run("point", x, y)
+        time.sleep(0.2)
+        pi.run("click", "left")
+
+    def button(down):
+        pi.qemu(("input-send-event", {"events": [{"type": "btn", "data": {"button": "left", "down": down}}]}))
+
+    def shows(what, do):                                       # after that the remote screen is there, on the same connection
+        before = len(pi.pictures())
+        do()
+        pi.wait(f"remote screen after {what}", "PICTURE on the screen", 15, before)
+        good, pixels = pi.same()
+        pi.say(good and pi.count("connected to") == 1, f"{what}: the remote screen is there, {pi.count('connected to')} connection; {pixels}")
+
+    def back():
+        before = pi.count("back to the desktop")
+        pi.run("press", "ctrl-alt-d")
+        pi.wait("desktop", "back to the desktop", 10, before)
+
+    pi.run("new")
+    pi.run("set", "desktop = yes")
+    pi.run("power", "on")
+    pi.wait("monitor", "monitor: ")
+    time.sleep(0.7)
+    pi.shot("start-screen")
+    white, ink = pi.exec("""/usr/bin/python3 -I -c 'from PIL import Image
+i = Image.open("/pi/shown.png").convert("L"); h = i.crop((500, 60, 780, 500)).histogram()
+print(i.getpixel((5, 5)) == i.getpixel((1270, 700)) == 255, sum(h[:60]) > 3000)'""").split()
+    pi.say(white == ink == "True", f"the first seconds: the kitten in ink on white, proof/{f'{pi.part}-' * pi.a_plus}start-screen.png")
+    pi.wait("picture in memory", "the picture of .* is ready", 40)
+    pi.wait("keyboard", r"input: .*\(keyboard\)", 10)
+    pi.wait("tablet", "points at a place", 10)
+    time.sleep(3)
+    pi.message("desktop", "Its picture is ready", "desktop = yes, connected")
+    pi.say(not pi.pictures(), "the desktop stays: the remote screen does not come by itself")
+    for name, at in dock.items():
+        click(*at)
+        good = front(windows[name])
+        pi.shot(f"window-{name}")
+        pi.say(good, f"a click on \"{network if name == 'network' else name.capitalize()}\" in the dock: its window is in front, proof/{f'{pi.part}-' * pi.a_plus}window-{name}.png")
+    click(50, 15)
+    time.sleep(0.4)
+    pi.shot("menu")
+    click(100, 55)
+    good = front(windows["about"])
+    pi.shot("window-about")
+    pi.say(good, "the kitten opens the menu, \"About Cat Lab OS\" its window")
+    click(418, 169)
+    pi.say(not front(windows["about"]) and front(windows["picture"]), "its red button closes it")
+
+    shows("a click on \"Show it\"", lambda: click(926, 598))
+    pi.shot("remote")
+    keys = pi.typed("Hello pi-7")
+    pi.say(keys == HELLO, f"typed there, the server got: {' '.join(keys)}")
+    back()
+    good = front(windows["picture"])
+    got = re.findall(r"\((Raw\w+)\)", pi.events(lambda: [pi.run("type", "abc"), click(900, 60), pi.run("click", "up")]))
+    pi.say(good and got == [], f"Ctrl+Alt+D brings the desktop back, with its windows; typed and clicked there, the server got: {' '.join(got) or 'nothing'}")
+    shows("a click on the server in the list", lambda: (click(678, 639), click(300, 296)))
+    back()
+    shows("only the keyboard, Tab and Enter", lambda: (pi.run("press", "tab"), pi.run("press", "ret")))
+    back()
+
+    mice = pi.count(r"input: .*\(mouse\)")
+    pi.run("point", 640, 360)
+    pi.run("unplug", "tablet")
+    pi.run("plug", "mouse")
+    pi.wait("mouse", r"input: .*\(mouse\)", 15, mice)
+    time.sleep(0.5)
+    pi.run("move", -240, -221)                                 # to 400, 139: the title of the first window
+    button(True)
+    pi.run("move", 100, -30)
+    pi.run("move", 100, -30)
+    good = front((276, 58))
+    button(False)
+    pi.run("move", 0, 300)
+    pi.say(good and front((276, 58)), "a USB mouse"  + " in the hub of the one USB port" * pi.a_plus + " drags the window 200 to the right and 60 up; then it stays there")
+    pi.shot("dragged")
+    pi.run("move", -74, 260)                                   # from 600, 379 to the first icon
+    pi.run("click", "left")
+    pi.say(front(windows["network"]), f"the mouse clicks on \"{network}\" in the dock: its window is in front")
+
+    if pi.a_plus:
+        pi.run("wifi", "up=off")
+        pi.wait("notice of the Wi-Fi", "on the screen: The Wi-Fi network is not there", 90)
+    else:
+        pi.run("cable", "out")
+        pi.wait("notice of the cable", "on the screen: No network cable", 30)
+        pi.wait("end of the connection", "ended after", 30)     # a short break does no harm to it
+    good = front(windows["network"])
+    pi.shot("window-network-gone")
+    pi.say(good and pi.count("ended after") == 1, f"the network goes: the desktop stays and says so, proof/{f'{pi.part}-' * pi.a_plus}window-network-gone.png")
+    ready = pi.count("the picture of .* is ready")
+    pi.run(*(("wifi", "up=on") if pi.a_plus else ("cable", "in")))
+    pi.wait("connection", "the picture of .* is ready", 90, ready)
+    pi.say(pi.count("PICTURE on") == 3, "the network is back: connected again, and the desktop is still there, as somebody was using it")
+    if pi.a_plus:
+        words = re.findall("(?i)cable|ethernet|wired|warm paws", pi.log())
+        pi.say(not words, f"in its log about a cable, or the Wi-Fi password: {' '.join(words) or 'nothing'}")
+
+    pi.run("power", "off")
+    (pi.dir / "monitor").write_text("1920x1080")
+    pi.run("server", "start", "1920x1080")
+    pi.run("power", "on")
+    pi.wait("picture in memory", "the picture of .* is ready", 40)
+    pi.wait("tablet", "points at a place", 10)
+    for x, y in dock.values():
+        click(x * 3 // 2, y * 3 // 2)
+    used = pi.used()
+    pi.shot("desktop-1920x1080")
+    for _ in range(5):
+        shows_before = len(pi.pictures())
+        click(926 * 3 // 2, 598 * 3 // 2)
+        pi.wait("remote screen", "PICTURE on the screen", 15, shows_before)
+        back()
+    after, all_ = pi.used(), int(re.findall(r"RAM \d+/(\d+) MB", pi.log())[-1])
+    pi.say(after < used + 16 and after < all_ * 1024 * 3 // 4 and "no memory" not in pi.log(),
+           f"desktop and remote screen of 1920x1080: {used} KB of {all_} MB in use, {after} KB after going there and back 5 times")
+    pi.proof("desk").write_text(pi.log())
+
+
 def mistake(pi):
     pi.run("new")
     pi.run("set", "prot = 5901")
@@ -878,8 +1011,8 @@ def port(pi):                                                  # the one USB por
 
 
 # About equally long, one row after the other when there is no room for all of them
-PI4 = [["server", "mistake"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets", "late"]]
-PI3A = [["server", "mistake"], ["login", "hang"], ["port", "names"], ["hostile"], ["sizes"], ["again"], ["wifi"], ["packets", "late"]]
+PI4 = [["server", "mistake"], ["desk"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets", "late"]]
+PI3A = [["server", "mistake"], ["desk"], ["login", "hang"], ["port", "names"], ["hostile"], ["sizes"], ["again"], ["wifi"], ["packets", "late"]]
 BOARDS = [["start"], *PI4], [["a+start"], *([f"a+{n}" for n in row] for row in PI3A)]
 PARTS = [n for board in BOARDS for row in board for n in row]
 PORT = int(os.environ.get("RPI_VNC_VIEW", 6200))

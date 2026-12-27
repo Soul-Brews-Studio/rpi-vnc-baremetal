@@ -10,7 +10,7 @@ void mouse_monitor(struct mouse *m, int w, int h)
     m->h = h;
     m->x = w / 2;
     m->y = h / 2;
-    m->moved = false;
+    m->moved = m->there = false;
 }
 
 static void send(struct mouse *m, int buttons)
@@ -46,6 +46,7 @@ static void go(struct mouse *m, int64_t to_x, int64_t to_y, int buttons, int whe
         m->y = y;
         m->moved = true;
     }
+    if (m->moved || buttons || wheel || sideways) m->there = true;
     if (buttons != m->buttons || wheel || sideways) mouse_flush(m);                // go there first, then press
     if (buttons != m->buttons) {
         m->buttons = buttons;
@@ -69,7 +70,10 @@ void mouse_unplugged(struct mouse *m, int device)
     if (device < 0 || device >= POINTERS) return;
     m->device = device;
     m->held[device].touches = false;
+    mouse_flush(m);
+    m->there = false;                                          // before its buttons go up: nobody has let go of them, so that is no click
     mouse_moved(m, 0, 0, 0, 0, 0);
+    m->there = false;                                          // of two mice the other one brings it back
 }
 
 void mouse_placed(struct mouse *m, int x, int max_x, int y, int max_y, int buttons, int wheel, int sideways)

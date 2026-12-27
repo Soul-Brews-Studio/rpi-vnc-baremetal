@@ -8,30 +8,41 @@ static void add(struct waiting *w, const char *s)
 }
 
 #ifdef WIFI
+const char *wifi_title(const char *network, enum wifi now)
+{
+    static const char *const all[] = {
+        [WIFI_STARTS] = "Starting the Wi-Fi", [WIFI_NO_FILES] = "The files for the Wi-Fi are missing",
+        [WIFI_NO_CHIP] = "The Wi-Fi chip does not answer", [WIFI_LOOKS] = "Looking for the Wi-Fi network",
+        [WIFI_NOT_THERE] = "The Wi-Fi network is not there", [WIFI_NOT_WPA2] = "This Wi-Fi network has no WPA2",
+        [WIFI_JOINS] = "Joining the Wi-Fi network", [WIFI_REFUSED] = "The Wi-Fi network refuses this Pi",
+        [WIFI_JOINED] = "In the Wi-Fi network",
+    };
+    return *network ? all[now] : "The Wi-Fi is not set up yet";
+}
+
 static bool no_wifi(struct waiting *w, const struct settings *s, const struct situation *now)
 {
-    static const struct { const char *title, *line, *more; enum trouble trouble; } all[] = {
-        [WIFI_STARTS] = { "Starting the Wi-Fi", "", "", NO_TROUBLE },
-        [WIFI_NO_FILES] = { "The files for the Wi-Fi are missing", "The folder \"firmware\" on the SD card cannot be read",
+    static const struct { const char *line, *more; enum trouble trouble; } all[] = {
+        [WIFI_STARTS] = { "", "", NO_TROUBLE },
+        [WIFI_NO_FILES] = { "The folder \"firmware\" on the SD card cannot be read",
                             "Write the image to the card again", STUCK },
-        [WIFI_NO_CHIP] = { "The Wi-Fi chip does not answer", "It is a part of this Pi. If this message stays, take the power away for some "
+        [WIFI_NO_CHIP] = { "It is a part of this Pi. If this message stays, take the power away for some "
                            "seconds, and start again", "If that does not help, write the image to the card again", AGAIN },
-        [WIFI_LOOKS] = { "Looking for the Wi-Fi network", "", "", NO_TROUBLE },
-        [WIFI_NOT_THERE] = { "The Wi-Fi network is not there", "Is it switched on, and near enough? Its name in vnc.txt has to be exact, "
+        [WIFI_LOOKS] = { "", "", NO_TROUBLE },
+        [WIFI_NOT_THERE] = { "Is it switched on, and near enough? Its name in vnc.txt has to be exact, "
                              "with capital and small letters", "This version looks at 2.4 GHz only", AGAIN },
-        [WIFI_NOT_WPA2] = { "This Wi-Fi network has no WPA2", "This version joins only networks with a WPA2 password", "", AGAIN },
-        [WIFI_JOINS] = { "Joining the Wi-Fi network", "", "", NO_TROUBLE },
-        [WIFI_REFUSED] = { "The Wi-Fi network refuses this Pi", "The usual reason is a wrong password. Put the SD card into a computer, "
+        [WIFI_NOT_WPA2] = { "This version joins only networks with a WPA2 password", "", AGAIN },
+        [WIFI_JOINS] = { "", "", NO_TROUBLE },
+        [WIFI_REFUSED] = { "The usual reason is a wrong password. Put the SD card into a computer, "
                            "correct wifi_password in vnc.txt, and start again", "", AGAIN },
     };
+    w->title = wifi_title(s->wifi, now->wifi);
     if (!*s->wifi) {
         w->trouble = STUCK;
-        w->title = "The Wi-Fi is not set up yet";
         add(w, "Put the SD card into a computer and open vnc.txt. Fill in wifi, wifi_password and wifi_country, save, and start again");
         return true;
     }
     if (now->wifi == WIFI_JOINED) return false;
-    w->title = all[now->wifi].title;
     w->trouble = all[now->wifi].trouble;
     add(w, s->wifi);
     if (*all[now->wifi].line) add(w, all[now->wifi].line);
@@ -47,7 +58,7 @@ void waiting_words(struct waiting *w, const struct settings *s, const struct sit
 #else
     const bool cable = now->port && now->cable;
 #endif
-    *w = (struct waiting){ .step = !cable ? 0 : !*now->address ? 1 : !now->connected ? 2 : 3 };
+    *w = (struct waiting){ .step = !cable ? 0 : !*now->address ? 1 : !now->connected ? 2 : !now->complete ? 3 : 4 };
     if (*s->error) {
         const bool missing = !strncmp(s->error, "There is no vnc.txt", 19);    // see settings_read
         w->trouble = STUCK;
@@ -75,7 +86,7 @@ void waiting_words(struct waiting *w, const struct settings *s, const struct sit
     } else if (now->connected) {
         w->title = "Connected";
         add(w, now->server);
-        add(w, "Its first picture is on the way");
+        add(w, now->complete ? "Its picture is ready" : "Its first picture is on the way");
     } else {
         w->title = *now->server ? "Waiting for the remote screen" : "Looking for a screen to show";
         if (*now->server) add(w, now->server);

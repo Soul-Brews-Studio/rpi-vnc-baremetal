@@ -133,9 +133,8 @@ static void *scratch(size_t bytes)
     return block ? memset(block, 0, bytes) : NULL;
 }
 
-static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha)     // x: in 1/256 of a pixel
+static void fill(struct canvas *c, const int16_t *points, int x, int y, int size, uint32_t color, int alpha)     // x: in 1/256 of a pixel
 {
-    const int16_t *points = shape_points + shapes[number].at;
     if (!*points || size < 1 || size > 2000) return;
     struct rect r;
     bounds(points, size, &r);
@@ -156,9 +155,23 @@ static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t
     }
 }
 
+static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha)
+{
+    fill(c, shape_points + shapes[number].at, x, y, size, color, alpha);
+}
+
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
 {
     shape(c, shape_icons + icon, x * 256, y, size, color, alpha);
+}
+
+void paint_pointer(struct canvas *c, int x, int y, int size)
+{
+    // As in shapes.c. The edge is the same arrow, a little larger on all sides
+    static const int16_t arrow[] = { 7, 0, 0, 0, 844, 400, 667, 712, 1000, 1022, 933, 712, 600, 1244, 600, 0 };
+    static const int16_t edge[] = { 7, -152, -178, -152, 1013, 348, 791, 636, 1098, 1226, 972, 948, 676, 1618, 676, 0 };
+    fill(c, edge, x * 256, y, size, 0xffffff, 256);
+    fill(c, arrow, x * 256, y, size, 0x111114, 256);
 }
 
 // ---- text: UTF-8. There is a "?" for each character that the font does not have, and for each byte that belongs to no character
@@ -242,9 +255,15 @@ void paint_shadow(struct canvas *c, struct rect r, int radius, int width, int al
     if (width < 1) return;
     const struct rect p = on(c, (struct rect){ r.x - width, r.y - width, r.w + 2 * width, r.h + 2 * width });
     const int64_t all = width * 32;
+    const int deep = most(width, radius) + 1;                  // from here on inwards it has its full strength: most of a window
     for (int y = p.y; y < p.y + p.h; y++) {
         uint32_t *px = c->px + (size_t)y * c->w;
+        const bool middle = y >= r.y + deep && y < r.y + r.h - deep;
         for (int x = p.x; x < p.x + p.w; x++) {
+            if (middle && x >= r.x + deep && x < r.x + r.w - deep) {
+                px[x] = mix(px[x], 0, alpha);
+                continue;
+            }
             const int64_t t = most(least(width * 16 - outside(r, radius, x, y), (int)all), 0);
             const int dark = t * t * (3 * all - 2 * t) * alpha / (all * all * all);
             if (dark) px[x] = mix(px[x], 0, dark);
@@ -256,17 +275,46 @@ static void smear(uint32_t *px, int step, int n, int radius, uint32_t *copy)    
 {
     uint32_t r = 0, g = 0, b = 0;
     const uint32_t all = 2 * radius + 1;
+    const uint64_t part = (1ull << 32) / all + 1;              // the same as "/ all", but a division takes long
     for (int i = 0; i < n; i++) copy[i] = px[(size_t)i * step];
 #define AT(i) copy[most(least(i, n - 1), 0)]
 #define ADD(op, p) r op (p) >> 16 & 255, g op (p) >> 8 & 255, b op (p) & 255
     for (int i = -radius; i <= radius; i++) ADD(+=, AT(i));
     for (int i = 0; i < n; i++) {
-        px[(size_t)i * step] = r / all << 16 | g / all << 8 | b / all;
+        px[(size_t)i * step] = (uint32_t)(r * part >> 32) << 16 | (uint32_t)(g * part >> 32) << 8 | (uint32_t)(b * part >> 32);
         ADD(+=, AT(i + radius + 1));
         ADD(-=, AT(i - radius));
     }
 #undef ADD
 #undef AT
+}
+
+static void ink(struct canvas *c, int x, int y, int w, int h, int high, const uint8_t *file, size_t n)
+{
+    // Makes darker what is there, as ink does. The file is "high" pixels high: smaller than that, each pixel is the mean of k x k, or lines get lost
+    if (w < 1 || h < 1 || w > 2000 || h > 2000) return;
+    const int k = h < high ? high / h : 1;
+    struct canvas p = { malloc((size_t)w * k * h * k * sizeof *p.px), w * k, h * k };
+    const struct rect r = on(c, (struct rect){ x, y, w, h });
+    if (p.px && paint_picture(&p, file, n)) {
+        for (int i = r.y; i < r.y + r.h; i++) {
+            for (int at = r.x; at < r.x + r.w; at++) {
+                uint32_t *px = &c->px[(size_t)i * c->w + at];
+                unsigned sum = 0;
+                for (int v = 0; v < k * k; v++) sum += p.px[(size_t)((i - y) * k + v / k) * p.w + (at - x) * k + v % k] & 255;
+                *px = mix(0, *px, (int)((sum / (unsigned)(k * k) * 257 + 128) >> 8));
+            }
+        }
+    }
+    free(p.px);
+}
+
+void paint_cat(struct canvas *c, int x, int y, int high) { ink(c, x, y, high * 452 / 700, high, 700, cat, cat_size); }
+
+void paint_badge(struct canvas *c, int x, int y, int size)
+{
+    paint_box(c, (struct rect){ x, y, size, size }, size * 23 / 100, 0xffffff, 0xffffff, 256);
+    ink(c, x, y, size, size, 52, cat_head, cat_head_size);
 }
 
 void paint_glass(struct canvas *c, struct rect r, int radius, int blur, uint32_t color, int alpha)     // what is behind it shines through

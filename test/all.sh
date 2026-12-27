@@ -48,8 +48,8 @@ all() {         # FUNCTION NAME...: at the same time
   done
 }
 # shellcheck disable=SC2046
-all run_test $(tests -v '^fuzz-') settings-wifi waiting-wifi desk-wifi
+all run_test $(tests -v '^fuzz-') settings-wifi waiting-wifi desk-wifi shell-wifi
 # shellcheck disable=SC2046
-[ "$seconds" = 0 ] || all run_fuzzer $(tests '^fuzz-') fuzz-settings-wifi
+[ "$seconds" = 0 ] || all run_fuzzer $(tests '^fuzz-') fuzz-settings-wifi fuzz-shell-wifi
 [ "$failed" = 0 ] && echo "all passed" || echo "some failed"
 exit "$failed"

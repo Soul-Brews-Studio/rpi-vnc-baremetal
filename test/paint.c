@@ -87,17 +87,38 @@ static void text_(void)
     paint_text(&c, 390, 299, 200, false, 0xffffff, "MMM");
     check("text that does not fit", ink(NULL), 100, 20000);
     int empty = 0;
-    for (int icon = ICON_CAT; icon <= ICON_CROSS; icon++) {
+    for (int icon = ICON_PLUG; icon <= ICON_CROSS; icon++) {
         clear(0);
         paint_icon(&c, icon, 100, 100, 100, 0xffffff, 256);
         const long n = ink(&r);
         if (n < 300 || n > 9000 || r.x < 100 || r.y < 100 || r.x + r.w > 201 || r.y + r.h > 201) empty++, printf("icon %d: %ld\n", icon, n);
     }
     check("icons that are empty or larger than they should be", empty, 0, 0);
+    // Each icon is the one that its name says: a place that only it covers, and one that it leaves free
+    static const struct { enum icon icon; int x, y, free_x, free_y; } look[] = {
+        { ICON_PLUG, 50, 95, 10, 50 }, { ICON_PIN, 50, 15, 50, 38 }, { ICON_FIND, 85, 85, 42, 42 }, { ICON_SCREEN, 11, 40, 50, 45 },
+        { ICON_CHECK, 43, 65, 50, 20 }, { ICON_CROSS, 50, 50, 50, 20 },
+    };
+    int wrong = 0;
+    for (int i = 0; i < 6; i++) {
+        clear(0);
+        paint_icon(&c, look[i].icon, 100, 100, 100, 0xffffff, 256);
+        wrong += at(100 + look[i].x, 100 + look[i].y) != 0xffffff || at(100 + look[i].free_x, 100 + look[i].free_y);
+    }
+    check("icons that are not what their name says", wrong, 0, 0);
+    clear(0xffffff);
+    paint_cat(&c, 100, 20, 250);
+    long dark = 0;
+    for (int i = 0; i < c.w * c.h; i++) dark += (px[i] & 255) < 128;
+    check("the kitten has so many dark pixels", dark, 3000, 9000);
+    check("... and nothing beside it", at(99, 150) == 0xffffff && at(262, 150) == 0xffffff && at(180, 19) == 0xffffff && at(180, 270) == 0xffffff, 1, 1);
+    clear(0x336699);
+    paint_cat(&c, 100, 20, 250);
+    check("... where there is no ink, everything stays", at(180, 180), 0x336699, 0x336699);
     clear(0);
-    paint_icon(&c, ICON_CAT, 0, 0, 200, 0xffffff, 256);
-    check("the cat has eyes: there it is", at(66, 112) & 255, 0, 0);
-    check("... and between them", at(100, 112) & 255, 255, 255);
+    paint_badge(&c, 50, 50, 100);
+    ink(&r);
+    check("the small square ends where it should", r.x == 50 && r.y == 50 && r.w == 100 && r.h == 100, 1, 1);
 }
 
 static size_t pack(uint8_t *to, size_t room, int w, int h)     // each row: red grows to the right, green down

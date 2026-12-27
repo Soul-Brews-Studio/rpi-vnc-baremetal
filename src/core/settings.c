@@ -162,6 +162,7 @@ static void set(const struct line *l)
     else if (is(l, "resolution")) resolution(l);
     else if (is(l, "keyboard")) words(l, s->keyboard, sizeof s->keyboard);
     else if (is(l, "stats")) yes_or_no(l, &s->stats);
+    else if (is(l, "desktop")) yes_or_no(l, &s->desktop);
 #ifdef WIFI
     else if (is(l, "wifi")) words(l, s->wifi, sizeof s->wifi);
     else if (is(l, "wifi_password")) wifi_password(l);
