@@ -134,9 +134,8 @@ static void *scratch(size_t bytes)
 }
 
 // x: in 1/256 of a pixel. end: the first row that stays as it is
-static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha, int end)
+static void fill(struct canvas *c, const int16_t *points, int x, int y, int size, uint32_t color, int alpha, int end)
 {
-    const int16_t *points = shape_points + shapes[number].at;
     if (!*points || size < 1 || size > 2000) return;
     struct rect r;
     bounds(points, size, &r);
@@ -157,6 +156,11 @@ static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t
     }
 }
 
+static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha, int end)
+{
+    fill(c, shape_points + shapes[number].at, x, y, size, color, alpha, end);
+}
+
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
 {
     shape(c, shape_icons + icon, x * 256, y, size, color, alpha, c->h);
@@ -173,6 +177,15 @@ void paint_badge(struct canvas *c, int x, int y, int size)
 {
     paint_box(c, (struct rect){ x, y, size, size }, size * 23 / 100, 0xffffff, 0xf7dbe6, 256);
     cat(c, x + size * 9 / 100, y + size * 10 / 100, size * 138 / 100, y + size);
+}
+
+void paint_pointer(struct canvas *c, int x, int y, int size)
+{
+    // As in shapes.c. The edge is the same arrow, a little larger on all sides
+    static const int16_t arrow[] = { 7, 0, 0, 0, 844, 400, 667, 712, 1000, 1022, 933, 712, 600, 1244, 600, 0 };
+    static const int16_t edge[] = { 7, -152, -178, -152, 1013, 348, 791, 636, 1098, 1226, 972, 948, 676, 1618, 676, 0 };
+    fill(c, edge, x * 256, y, size, 0xffffff, 256, c->h);
+    fill(c, arrow, x * 256, y, size, 0x111114, 256, c->h);
 }
 
 // ---- text: UTF-8. There is a "?" for each character that the font does not have, and for each byte that belongs to no character

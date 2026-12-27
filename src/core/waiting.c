@@ -9,7 +9,7 @@ static void add(struct waiting *w, const char *s)
 
 void waiting_words(struct waiting *w, const struct settings *s, const struct situation *now, char *said, size_t size)
 {
-    *w = (struct waiting){ .step = !now->port || !now->cable ? 0 : !*now->address ? 1 : !now->connected ? 2 : 3 };
+    *w = (struct waiting){ .step = !now->port || !now->cable ? 0 : !*now->address ? 1 : !now->connected ? 2 : !now->complete ? 3 : 4 };
     if (*s->error) {
         const bool missing = !strncmp(s->error, "There is no vnc.txt", 19);    // see settings_read
         w->trouble = STUCK;
@@ -33,7 +33,7 @@ void waiting_words(struct waiting *w, const struct settings *s, const struct sit
     } else if (now->connected) {
         w->title = "Connected";
         add(w, now->server);
-        add(w, "Its first picture is on the way");
+        add(w, now->complete ? "Its picture is ready" : "Its first picture is on the way");
     } else {
         w->title = *now->server ? "Waiting for the remote screen" : "Looking for a screen to show";
         if (*now->server) add(w, now->server);

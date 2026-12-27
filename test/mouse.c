@@ -248,6 +248,20 @@ static void anything(void)
     expect_number("times when the server did not know everything", unknown, 0);
 }
 
+static void is_there(void)                                     // whether somebody wants to see a pointer
+{
+    struct mouse m = in_the_middle(1920, 1080);
+    expect_number("no pointer before a mouse has moved", m.there, false);
+    mouse_moved(&m, 0, 0, 0, 0, 0);
+    expect_number("... also not for a report of nothing", m.there, false);
+    mouse_moved(&m, 1, 0, 0, 0, 0);
+    expect_number("it moves: there it is", m.there, true);
+    mouse_unplugged(&m, 0);
+    expect_number("unplugged: gone", m.there, false);
+    mouse_placed(&m, 5, 10, 5, 10, 1, 0, 0);
+    expect_number("a finger", m.there, true);
+}
+
 int main(void)
 {
     moves();
@@ -259,5 +273,6 @@ int main(void)
     places();
     rounding();
     anything();
+    is_there();
     return failed;
 }
