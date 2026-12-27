@@ -289,28 +289,32 @@ static void smear(uint32_t *px, int step, int n, int radius, uint32_t *copy)    
 #undef AT
 }
 
-static void ink(struct canvas *c, int x, int y, int w, int h, const uint8_t *file, size_t n)    // makes darker what is there, as ink does
+static void ink(struct canvas *c, int x, int y, int w, int h, int high, const uint8_t *file, size_t n)
 {
+    // Makes darker what is there, as ink does. The file is "high" pixels high: smaller than that, each pixel is the mean of k x k, or lines get lost
     if (w < 1 || h < 1 || w > 2000 || h > 2000) return;
-    struct canvas p = { malloc((size_t)w * h * sizeof *p.px), w, h };
+    const int k = h < high ? high / h : 1;
+    struct canvas p = { malloc((size_t)w * k * h * k * sizeof *p.px), w * k, h * k };
     const struct rect r = on(c, (struct rect){ x, y, w, h });
     if (p.px && paint_picture(&p, file, n)) {
         for (int i = r.y; i < r.y + r.h; i++) {
-            for (int k = r.x; k < r.x + r.w; k++) {
-                uint32_t *px = &c->px[(size_t)i * c->w + k];
-                *px = mix(0, *px, ((p.px[(size_t)(i - y) * w + k - x] & 255) * 257 + 128) >> 8);
+            for (int at = r.x; at < r.x + r.w; at++) {
+                uint32_t *px = &c->px[(size_t)i * c->w + at];
+                unsigned sum = 0;
+                for (int v = 0; v < k * k; v++) sum += p.px[(size_t)((i - y) * k + v / k) * p.w + (at - x) * k + v % k] & 255;
+                *px = mix(0, *px, (int)((sum / (unsigned)(k * k) * 257 + 128) >> 8));
             }
         }
     }
     free(p.px);
 }
 
-void paint_cat(struct canvas *c, int x, int y, int high) { ink(c, x, y, high * 452 / 700, high, cat, cat_size); }
+void paint_cat(struct canvas *c, int x, int y, int high) { ink(c, x, y, high * 452 / 700, high, 700, cat, cat_size); }
 
 void paint_badge(struct canvas *c, int x, int y, int size)
 {
     paint_box(c, (struct rect){ x, y, size, size }, size * 23 / 100, 0xffffff, 0xffffff, 256);
-    ink(c, x, y, size, size, cat_head, cat_head_size);
+    ink(c, x, y, size, size, 52, cat_head, cat_head_size);
 }
 
 void paint_glass(struct canvas *c, struct rect r, int radius, int blur, uint32_t color, int alpha)     // what is behind it shines through
