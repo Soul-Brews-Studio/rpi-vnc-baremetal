@@ -102,8 +102,9 @@ def power(port, status, change, lost=""):
     if not port:
         put(LR, begin)
         put(PC, symbols["CUSBStandardHub::HandleHubStatusChange"])
-    def asked():                                                # GET_STATUS
-        while go("CUSBHostController::ControlMessage") and (get(3) & 255, get(5) & 65535) != (0, port):
+    end = min(at for at in symbols.values() if at > begin)
+    def asked():                                                # GET_STATUS, and not from where the hub looks through all its sockets
+        while go("CUSBHostController::ControlMessage") and ((get(3) & 255, get(5) & 65535) != (0, port) or port and not begin < get(LR) < end):
             pass
     asked()
     for p in 1, 2:
