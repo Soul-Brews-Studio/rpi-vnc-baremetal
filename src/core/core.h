@@ -15,6 +15,18 @@ extern "C" {
 
 struct rect { int x, y, w, h; };
 
+// ---- the few words that are not true everywhere. OPENWRT: this desktop on Linux, https://github.com/Soul-Brews-Studio/rpi-vnc-openwrt
+
+#ifdef OPENWRT
+#define ABOUT_US "A viewer for remote screens (VNC) on top of OpenWrt, a small Linux"
+#define NO_CABLE "Plug a cable into the Ethernet port, or fill in the three lines for the Wi-Fi in vnc.txt"
+#define WIFI_REACH ""
+#else
+#define ABOUT_US "A viewer for remote screens (VNC) that needs no operating system"
+#define NO_CABLE "Plug a cable into the Ethernet port"
+#define WIFI_REACH "This version looks at 2.4 GHz only"
+#endif
+
 // ---- text.c: a small snprintf: %s %d %u %x %c %%, with l and z, a width, 0 and a precision (%05d, %-8s, %.*s)
 // Always ends the text with 0; returns how many characters it has now.
 

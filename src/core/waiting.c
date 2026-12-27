@@ -30,7 +30,7 @@ static bool no_wifi(struct waiting *w, const struct settings *s, const struct si
                            "seconds, and start again", "If that does not help, write the image to the card again", AGAIN },
         [WIFI_LOOKS] = { "", "", NO_TROUBLE },
         [WIFI_NOT_THERE] = { "Is it switched on, and near enough? Its name in vnc.txt has to be exact, "
-                             "with capital and small letters", "This version looks at 2.4 GHz only", AGAIN },
+                             "with capital and small letters", WIFI_REACH, AGAIN },
         [WIFI_NOT_WPA2] = { "This version joins only networks with a WPA2 password", "", AGAIN },
         [WIFI_JOINS] = { "", "", NO_TROUBLE },
         [WIFI_REFUSED] = { "The usual reason is a wrong password. Put the SD card into a computer, "
@@ -78,7 +78,7 @@ void waiting_words(struct waiting *w, const struct settings *s, const struct sit
     } else if (!now->cable) {
         w->trouble = STUCK;
         w->title = "No network cable";
-        add(w, s->wifi ? "This version has no Wi-Fi: plug in a network cable" : "Plug a cable into the Ethernet port");
+        add(w, s->wifi ? "This version has no Wi-Fi: plug in a network cable" : NO_CABLE);
 #endif
     } else if (!*now->address) {
         w->title = "Waiting for a network address";

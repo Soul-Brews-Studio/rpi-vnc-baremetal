@@ -162,7 +162,7 @@ static void add(struct page *p, const char *fmt, ...)
 static const char *const hints[WIFI_JOINED + 1] = {            // short: this window has its place beside the dock
     [WIFI_NO_FILES] = "Write the image to the SD card again",
     [WIFI_NO_CHIP] = "If it stays so, take the power away for some seconds",
-    [WIFI_NOT_THERE] = "Is it switched on, and near enough? This version looks at 2.4 GHz only",
+    [WIFI_NOT_THERE] = "Is it switched on, and near enough? " WIFI_REACH,
     [WIFI_NOT_WPA2] = "This version joins only networks with a WPA2 password",
     [WIFI_REFUSED] = "The usual reason is a wrong password in vnc.txt",
 };
@@ -187,7 +187,7 @@ void desk_page(struct page *p, const struct desk *d, const struct shell *sh, int
         if (!online(d)) break;
 #else
         p->title = !d->port ? "No wired network" : d->cable ? "The cable is in" : "No network cable";
-        add(p, !d->port ? "This Pi has no Ethernet port that works" : d->cable ? "The Ethernet port works" : "Plug a cable into the Ethernet port");
+        add(p, !d->port ? "This Pi has no Ethernet port that works" : d->cable ? "The Ethernet port works" : NO_CABLE);
         if (!d->port) break;
 #endif
         add(p, "Received so far: %u.%u MB", (unsigned)(d->received / 1000000), (unsigned)(d->received / 100000 % 10));
@@ -211,7 +211,7 @@ void desk_page(struct page *p, const struct desk *d, const struct shell *sh, int
         break;
     case WINDOW_ABOUT:
         p->title = "Cat Lab OS";
-        add(p, "A viewer for remote screens (VNC) that needs no operating system");
+        add(p, ABOUT_US);
         add(p, "This monitor: %d x %d pixels", sh->w, sh->h);
         add(p, "Ctrl+Alt+D: from the remote screen to this desktop");
         add(p, "Ctrl+Alt+S: the panel on or off");
