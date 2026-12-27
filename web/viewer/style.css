@@ -18,7 +18,7 @@ header img { grid-row: 1 / 3; align-self: center; }
 header h1 { align-self: end; }
 h1 { margin: 0 0 4px; font-size: 30px; line-height: 1.2; font-weight: 650; letter-spacing: -0.015em; }
 h2 { margin: 0 0 10px; font-size: 17px; font-weight: 600; }
-header p { margin: 0; color: var(--soft); }
+header p { margin: 0; color: var(--soft); text-wrap: pretty; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* As wide as fits, but never so high that the buttons fall below the window. board.js sets --wide and --high: the pixels of the canvas */

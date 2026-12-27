@@ -298,7 +298,8 @@ try {
   const licences = await run(`fetch('licences.txt').then(r => r.text())`);
   check('licences', ['GNU GENERAL PUBLIC LICENSE', 'SIL OPEN FONT LICENSE Version 1.1', 'Joseph Moss', 'Jean-loup Gailly', 'Emscripten authors', 'musl as a whole', 'LLVM Exceptions', 'Made from commit']
     .every(t => licences.includes(t)) && await run(`!!document.querySelector('a[href="licences.txt"]') && document.body.innerText.includes('GNU General Public License')`), licences.match(/Made from.*/)?.[0]);
-  check('the kitten is labelled', await run(`/kitten\\s+AI-generated/.test(document.body.innerText)`));
+  check('the kittens are labelled', await run(`/is the logo of Cat Lab\\. The large pictures are AI-generated/.test(document.body.innerText)`));
+  check('the logo at the top is loaded', await run(`document.querySelector('header img').naturalWidth > 0`));
   await send('Page.captureScreenshot', { captureBeyondViewport: true }).then(p => writeFileSync(shots + '18-phone-whole-page.png', Buffer.from(p.data, 'base64')));
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await send('Emulation.clearDeviceMetricsOverride');
