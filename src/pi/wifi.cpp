@@ -94,21 +94,22 @@ void wifi_start(const struct settings *s)
 
 enum wifi wifi_state(void)
 {
-    static uint32_t since;                                     // it looks for the network, or 0
+    static bool looks;                                         // for the network
+    static uint32_t since;
     if (!joins) return state;
     int mhz, dbm, refused, seen;
     const char *s = wpa_supplicant_status(&mhz, &dbm, &refused, &seen);
     if (!strcmp(s, "COMPLETED")) {
-        since = 0;
+        looks = false;
         if (state != WIFI_JOINED) say("Wi-Fi: joined, %d MHz, %d dBm", mhz, dbm);
         return state = WIFI_JOINED;
     }
     if (refused) return state = WIFI_REFUSED;
     if (strcmp(s, "SCANNING") && strcmp(s, "DISCONNECTED") && strcmp(s, "INACTIVE") && strcmp(s, "OFF")) {
-        since = 0;
+        looks = false;
         return state = WIFI_JOINS;
     }
-    if (!since) since = now() | 1;
+    if (!looks) looks = true, since = now();
     if (state != WIFI_NOT_THERE && state != WIFI_NOT_WPA2 && now() - since < 12000) return state = WIFI_LOOKS;
     return state = seen ? WIFI_NOT_WPA2 : WIFI_NOT_THERE;
 }

@@ -23,7 +23,17 @@ head_of /lab/src/core/keymaps.c | text LICENCE-keymaps.txt
   echo; cat "$CIRCLE/lib/usb/README"
   echo; sed -n '/^\/\/ The semantic/,/^#include/s#^// \{0,1\}##p' "$CIRCLE/lib/cxa_guard.cpp"
 } | text LICENCE-circle.txt
-for f in LICENCE-font.txt:"SIL OPEN FONT LICENSE" LICENCE-keymaps.txt:"Permission is hereby granted" LICENCE-circle.txt:"LLVM Release License" \
+{
+  echo "Parts of kernel8-rpi3.img, for its Wi-Fi and SD card. First wpa_supplicant, then the driver of the Wi-Fi chip, from Plan 9, then FatFs,"
+  echo "then the driver of the SD card."
+  echo; cat "$CIRCLE_PI3/addon/wlan/hostap/COPYING"
+  echo; cat "$CIRCLE_PI3/addon/wlan/Plan9License"
+  echo; cat "$CIRCLE_PI3/addon/fatfs/LICENSE.txt"
+  echo; head_of "$CIRCLE_PI3/addon/SDCard/emmc.cpp"
+  echo; head_of "$CIRCLE_PI3/addon/SDCard/sdhost.cpp"
+} | text LICENCE-wifi.txt
+for f in LICENCE-wifi.txt:"Jouni Malinen" LICENCE-wifi.txt:"Lucent Public License" LICENCE-wifi.txt:ChaN LICENCE-wifi.txt:"John Cronin" \
+         LICENCE-wifi.txt:"Phil Elwell" LICENCE-font.txt:"SIL OPEN FONT LICENSE" LICENCE-keymaps.txt:"Permission is hereby granted" LICENCE-circle.txt:"LLVM Release License" \
          LICENCE-circle.txt:"Embedded Xinu"; do
   grep -q "${f#*:}" "$new/${f%%:*}" || { echo "${f%%:*} has not got its text: ${f#*:}" >&2; exit 1; }
 done

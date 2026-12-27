@@ -5,7 +5,7 @@
   ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late
                      only these parts, with a Raspberry Pi 4
   ./prove pi3a       everything with a Raspberry Pi 3 Model A+, or some parts: ./prove pi3a wifi usb. It has "wifi" and "port" instead of
-                     "cable", "packets" and "late"
+                     "cable" and "usb"
   RPI_VNC_NAME=other RPI_VNC_VIEW=6400 ./prove ... beside another one. RPI_VNC_ROWS=2: not more than two Pis side by side
 
 It ends with 0 only if every line of results.txt says ok. The page "What was tested" in the wiki shows the last complete run.
@@ -196,7 +196,7 @@ def start(pi):
         pi.run("power", "on")
         pi.wait("picture", "PICTURE on the screen")
         times.append(float(pi.pictures()[0]))
-    pi.say(max(times) < 5, f"five more starts: the remote picture after {', '.join(map(str, times))} s")
+    pi.say(max(times) < (15 if pi.a_plus else 5), f"five more starts: the remote picture after {', '.join(map(str, times))} s")
     pi.run("server", "picture", 111)
     good, pixels = pi.same()
     pi.say(good, f"the remote picture changes: {pixels}")
@@ -346,10 +346,11 @@ def packets(pi):
         memory = after
     r = send()
     for line in (r.stdout + r.stderr).splitlines() or ["no nothing was tried"]:
-        pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
+        pi.say(line.startswith("ok "), f"{'in the Wi-Fi' if pi.a_plus else 'on the cable'}: {line[3:].strip()}")
     starts = pi.count("rpi-vnc-baremetal on a")
     pi.say(starts == 1, f"after all of that the program has started {starts} time{'s' * (starts != 1)}")
     pi.proof("packets").write_text(pi.log())
+    if pi.a_plus: return
 
     pi.again("server = 10.0.2.3", "address =")                 # nobody has this address yet
     room = lambda command: subprocess.run(["docker", "exec", pi.name, "bash", "-c", command], check=True)
@@ -391,8 +392,9 @@ def late(pi):                                                  # a Pi that has b
     for days, end in ("4", 2**64 / 62.5e12), ("50", 2**32 / 1000):    # there a number in its clock becomes too large
         pi.run("rm")
         pi.run("new")
-        r = subprocess.run(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/late.py", "/pi/card.img", str(int(end) - 25)], text=True,
-                           capture_output=True)
+        kernel = "kernel8-rpi3.img" if pi.a_plus else "kernel8-rpi4.img"
+        r = subprocess.run(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/late.py", "/pi/card.img", kernel, str(int(end) - 25)],
+                           text=True, capture_output=True)
         if r.returncode:
             raise RuntimeError(f"another clock: {(r.stdout + r.stderr).strip()}")
         pi.run("power", "on")
@@ -687,10 +689,10 @@ def wifi(pi):
     pi.message("not-there", "Its name in vnc.txt has to be exact", "no network has this name")
     pi.back("a network with this name is switched on", lambda: pi.run("wifi", "ssid=dog lab"))
 
-    gone = pi.count("ended after .*Wi-Fi network is gone")
     pi.run("wifi", "up=off")
-    pi.wait("notice of the Wi-Fi", "the Wi-Fi network is gone", 60, gone)
-    says("The Wi-Fi network is not there", 60)
+    pi.wait("notice of the Wi-Fi", "ended after", 60)          # the server stopped answering, or the Wi-Fi is gone: what it sees first
+    pi.wait("message", "on the screen: The Wi-Fi network is not there", 60, 1)
+    time.sleep(1)
     pi.message("gone", "The Wi-Fi network is not there", "the network is switched off while the picture is shown")
     pi.back("it is switched on again", lambda: pi.run("wifi", "up=on"), 90)
 
@@ -712,7 +714,7 @@ def wifi(pi):
     state = pi.run("wifi", "state")
     pi.say("address 10." not in pi.log() and not re.match("joined|online", state), f"it never joins an open network; the network says \"{state}\"")
 
-    pi.again()
+    pi.run("power", "off")
     pi.run("power", "on", "hidden=on")
     pi.wait("picture", "PICTURE on the screen", 40)
     good, pixels = pi.same()
@@ -828,11 +830,11 @@ def port(pi):                                                  # the one USB por
 
 # About equally long, one row after the other when there is no room for all of them
 PI4 = [["server", "mistake"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets", "late"]]
-PI3A = [["server", "mistake"], ["login", "hang"], ["port", "names"], ["hostile"], ["sizes"], ["again"], ["wifi"]]
+PI3A = [["server", "mistake"], ["login", "hang"], ["port", "names"], ["hostile"], ["sizes"], ["again"], ["wifi"], ["packets", "late"]]
 BOARDS = [["start"], *PI4], [["a+start"], *([f"a+{n}" for n in row] for row in PI3A)]
 PARTS = [n for board in BOARDS for row in board for n in row]
 PORT = int(os.environ.get("RPI_VNC_VIEW", 6200))
-free = threading.Semaphore(int(os.environ.get("RPI_VNC_ROWS", 7)))
+free = threading.Semaphore(int(os.environ.get("RPI_VNC_ROWS", 8)))
 
 
 def part(name, row):

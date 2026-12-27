@@ -6,6 +6,7 @@ USB and the network of the Raspberry Pi 3 Model A+. Its USB controller is a DWC2
 - The other tasks go on while a device is being started: no busy waiting.
 - A device that is pulled out and put in again before anybody looks is noticed.
 - Up to three disturbed answers in a row do not count: this controller does not repeat them on its own.
+- The question for an address goes out when the Wi-Fi is there, not before it.
 - At most 512 frames wait for the network device, and 64 frames of the kind that wpa_supplicant reads.
 
 diff --git a/include/circle/usb/dwhcidevice.h b/include/circle/usb/dwhcidevice.h
@@ -62,6 +63,23 @@ index 2c68215..35ca32d 100644
  };
  
  #endif
+diff --git a/lib/net/dhcpclient.cpp b/lib/net/dhcpclient.cpp
+index 3bf0bb0..d81630d 100644
+--- a/lib/net/dhcpclient.cpp
++++ b/lib/net/dhcpclient.cpp
+@@ -139,6 +139,12 @@ void CDHCPClient::Run (void)
+ 	while (1)
+ 	{
+ 	InitState:
++		// nobody hears us before the Wi-Fi is there
++		while (!m_pNetSubSystem->GetNetDeviceLayer ()->IsRunning ())
++		{
++			CScheduler::Get ()->MsSleep (100);
++		}
++
+ 		switch (SelectAndRequest ())
+ 		{
+ 		case DHCPStatusSuccess:
 diff --git a/lib/net/linklayer.cpp b/lib/net/linklayer.cpp
 index 07af119..cd34f57 100644
 --- a/lib/net/linklayer.cpp

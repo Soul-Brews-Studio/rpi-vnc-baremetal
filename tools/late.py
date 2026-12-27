@@ -1,9 +1,9 @@
-"""late.py CARD SECONDS: the program on this SD card finds, when it starts, that the Pi has been on for SECONDS already.
+"""late.py CARD KERNEL SECONDS: this program on this SD card finds, when it starts, that the Pi has been on for SECONDS already.
 Where it reads the processor's counter, the machine code goes through a few unused bytes (between the exception vectors) that add to it."""
 import struct, subprocess, sys
 
-HZ, COUNTER, FREQUENCY, NOP = 62500000, 0xd53be020, 0xd53be000, 0xd503201f      # of QEMU's Pi 4; "mrs x0, cntpct_el0"; "mrs x0, cntfrq_el0"
-card, add = [sys.argv[1] + "@@4M", "::kernel8-rpi4.img"], int(sys.argv[2]) * HZ
+HZ, COUNTER, FREQUENCY, NOP = 62500000, 0xd53be020, 0xd53be000, 0xd503201f      # of QEMU's Pis; "mrs x0, cntpct_el0"; "mrs x0, cntfrq_el0"
+card, add = [sys.argv[1] + "@@4M", "::" + sys.argv[2]], int(sys.argv[3]) * HZ
 code = bytearray(subprocess.run(["mtype", "-i", *card], check=True, capture_output=True).stdout)
 word = lambda at: struct.unpack_from("<I", code, at)[0]
 jump = lambda at, to: 0x14000000 | (to - at) // 4 & 0x3ffffff

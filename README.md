@@ -1,20 +1,21 @@
 # rpi-vnc-baremetal
 
-A Raspberry Pi 4 that shows the screen of another computer, and nothing else. There is no Linux on it, and no other operating system: one
-program of about 3 MB, most of it pictures of a cat, drives the network port, the monitor and the USB ports itself.
+A Raspberry Pi 4, or a Raspberry Pi 3 Model A+, that shows the screen of another computer, and nothing else. There is no Linux on it, and no
+other operating system: one program of about 3 MB, most of it pictures of a cat, drives the network, the monitor and the USB ports itself.
 
 ![The remote screen on the emulated Pi, with a panel for CPU, memory and network](https://raw.githubusercontent.com/wiki/Soul-Brews-Studio/rpi-vnc-baremetal/proof/panel.png)
 
-**It has only run on an emulated Raspberry Pi 4 Model B (QEMU).** Nobody has tried it on a real one yet, and nobody has reviewed the code
-independently. [What was tested, with pictures and logs](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-was-tested)
+**It has only run on an emulated Raspberry Pi 4 Model B and an emulated Raspberry Pi 3 Model A+ (QEMU).** Nobody has tried it on a real one
+yet, neither on a Pi 4 nor on an A+, and nobody has reviewed the code independently. The Wi-Fi chip in the emulator is a model that we wrote
+ourselves: that the real one works with this program is not shown. [What was tested, with pictures and logs](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-was-tested)
 
 | | this one | [rpi-vnc-boot](https://github.com/Soul-Brews-Studio/rpi-vnc-boot) |
 |---|---|---|
 | Under the viewer | nothing: [Circle](https://github.com/rsta2/circle), a C++ library, is part of the program | Raspberry Pi OS Lite, 64 bit |
 | Remote picture in the emulator (Pi 4), without the time of the firmware | 2 to 5 seconds | 31 to 40 seconds |
 | Image, compressed | 1.4 MB; there is no download, `just build` makes it | 624 MB |
-| Models | Pi 4 Model B | Pi 3 and 4 emulated; the base image supports more |
-| Network | cable | cable or Wi-Fi |
+| Models | Pi 4 Model B, Pi 3 Model A+; one card for both | Pi 3 and 4 emulated; the base image supports more |
+| Network | Pi 4: cable. Pi 3 A+: Wi-Fi, WPA2 at 2.4 GHz | cable or Wi-Fi |
 | Encryption (TLS), SSH | no | yes |
 
 A real Pi runs its own firmware before our program starts. How long that takes was not measured.
@@ -30,6 +31,9 @@ just up        # an emulated Pi 4, a test computer, and a link to the Pi's scree
 just server desktop      # the test computer shows windows to type and draw in
 just cable out           # pull the network cable, and look at what the Pi says
 just rm
+just up pi3a             # an emulated Pi 3 A+, in a Wi-Fi network of its own
+just wifi up=off         # switch that network off
+just rm
 ```
 
 If this computer is in a [Tailscale](https://tailscale.com) network with HTTPS certificates switched on, the link is an `https://` one, and
@@ -43,7 +47,9 @@ behind the Pi there is no such link unless you ask for it.
 2. The other computer needs a VNC server. On a Mac: System Settings, General, Sharing, Screen Sharing.
 3. Open `vnc.txt` on the card and fill in what you need. For a Mac that is its user name and password. [card/vnc.txt](card/vnc.txt) explains
    each line.
-4. Card and network cable into the Pi 4, the monitor into the socket marked HDMI0 (next to the power socket), then the power.
+   A Pi 3 A+ also needs `wifi`, `wifi_password` and `wifi_country`: Wi-Fi is its only network.
+4. Card and network cable into the Pi 4, or only the card into the Pi 3 A+. The A+ has one USB socket: for a keyboard and a mouse it needs a
+   USB hub. On the Pi 4 the monitor goes into the socket marked HDMI0 (next to the power socket). Then the power.
 
 The monitor shows a message until the picture is there.
 [When it stays black, or says why there is no picture](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/When-it-does-not-work)
@@ -60,7 +66,8 @@ computer (`address = 169.254.10.10/16`).
 - The login of a Mac account is encrypted, but nothing proves who asked for it: a false server gets the name and the password.
 - An ordinary VNC password has 8 characters at most, and its protection is weak by today's standards.
 - `server = find` takes a server that announces itself. An address in `vnc.txt` is safer.
-- Whoever has the SD card can read `vnc.txt`.
+- Whoever has the SD card can read `vnc.txt`, also the password of the Wi-Fi.
+- WPA2 protects the way through the air, and only that. This version joins no Wi-Fi network without a password.
 
 If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 
@@ -71,6 +78,7 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [src/pi/main.cpp](src/pi/main.cpp) | our first line of code on the Pi: memory, serial port, settings, then the viewer |
 | [src/pi/view.cpp](src/pi/view.cpp) | **the viewer**: finds the server, logs in, shows the picture, and begins again whenever that ends |
 | [src/pi/net.cpp](src/pi/net.cpp), [usb.cpp](src/pi/usb.cpp), [screen.cpp](src/pi/screen.cpp) | network, keyboard and mouse, monitor |
+| [src/pi/wifi.cpp](src/pi/wifi.cpp) | Wi-Fi, only in the program for the Pi 3 A+ |
 | [src/core/rfb.c](src/core/rfb.c), [zrle.c](src/core/zrle.c) | the VNC protocol and its compressed pictures |
 | [src/core/auth.c](src/core/auth.c) | logins: VNC password, account of a Mac |
 | [src/core/find.c](src/core/find.c) | asks the network which computers offer their screen (mDNS) |
@@ -78,6 +86,7 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [src/core/scale.c](src/core/scale.c), [waiting.c](src/core/waiting.c) | fits the picture to the monitor; the words while there is no picture |
 | [src/core/desk.c](src/core/desk.c), [paint.c](src/core/paint.c) | **Cat Lab OS**, the look: window, dock, panel; smooth letters, glass, shadows and pictures, without any graphics library |
 | [patches/](patches/), [tools/qemu.patch](tools/qemu.patch) | what we corrected in Circle and in QEMU |
+| [patches/pi3/](patches/pi3), [tools/qemu/](tools/qemu) | the same for the Pi 3 A+, and the emulated Wi-Fi chip with its access point |
 
 `src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
 new emulated Pis, about 60 cases in three minutes. `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).

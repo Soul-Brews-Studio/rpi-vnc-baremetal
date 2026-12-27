@@ -1,4 +1,4 @@
-# rpi-vnc-baremetal: a Raspberry Pi 4 that is only a screen, without an operating system.
+# rpi-vnc-baremetal: a Raspberry Pi 4, or a Raspberry Pi 3 Model A+, that is only a screen, without an operating system.
 # Every recipe is a line around ./build, ./run or ./prove. Without just (https://just.systems), call those.
 
 set positional-arguments
@@ -11,8 +11,8 @@ default:
 build *step:
     ./build "$@"
 
-# a new emulated Pi, until the remote picture is on its screen; then a link to it, also when a pixel is wrong (size: of its monitor)
-up size="1280x720":
+# a new emulated Pi, until the remote picture is on its screen; then a link to it, also when a pixel is wrong. A size is that of its monitor; just up pi3a: a Raspberry Pi 3 A+
+up *what:
     @./run up "$@"; up=$?; ! ./run ps | grep -q "Pi on" || ./run view && exit $up
 
 # a link to its screen, with keyboard and mouse: in your tailnet if this computer is in one (or --local, --window)
@@ -47,6 +47,10 @@ power what:
 cable what:
     ./run cable "$@"
 
+# the Wi-Fi network of a Raspberry Pi 3 A+: just wifi up=off, up=on, passphrase=WORD, state
+wifi +what:
+    ./run wifi "$@"
+
 # change vnc.txt on its card while the power is off: just set "view_only = yes"
 set +settings:
     ./run set "$@"
@@ -59,7 +63,7 @@ rm:
 test seconds="20":
     ./build test "$@"
 
-# every case again, on new cards; writes .work/proof/ (or only some parts: just prove start login)
+# every case again, on new cards; writes .work/proof/ (or only some parts: just prove start login, just prove pi3a wifi)
 prove *parts:
     ./prove "$@"
 

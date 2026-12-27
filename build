@@ -43,7 +43,7 @@ tools() {
 in_tools() {
   [ "$(cat "$work/tools-tag" 2> /dev/null)" = "$tools_tag" ] || tools
   docker run --rm -i --user "$(id -u):$(id -g)" --memory 4g --memory-swap 4g --cpus "$(($(nproc) < 8 ? $(nproc) : 8))" \
-    -v "$lab:/lab:ro" -v "$work:/work" -e CIRCLE="/work/$circle" -e COMMIT="$(commit)" "$tools_tag" "$@"
+    -v "$lab:/lab:ro" -v "$work:/work" -e CIRCLE="/work/$circle" -e CIRCLE_PI3="/work/$circle3" -e COMMIT="$(commit)" "$tools_tag" "$@"
 }
 
 # What the card says about its source
