@@ -10,7 +10,7 @@ USB and the network of the Raspberry Pi 3 Model A+. Its USB controller is a DWC2
 - At most 512 frames wait for the network device, and 64 frames of the kind that wpa_supplicant reads.
 
 diff --git a/include/circle/usb/dwhcidevice.h b/include/circle/usb/dwhcidevice.h
-index 33b15c7..5633338 100644
+index 33b15c7..42b7621 100644
 --- a/include/circle/usb/dwhcidevice.h
 +++ b/include/circle/usb/dwhcidevice.h
 @@ -65,7 +65,11 @@ private:
@@ -22,7 +22,7 @@ index 33b15c7..5633338 100644
 +	void ReleaseChannel (unsigned nChannel);
 +
 +	// The device was gone since the root port has been enabled, even if one is there now
-+	boolean HasDisconnected (void) const	{ return m_bDisconnected; }
++	boolean HasDisconnected (void);
  
  	void ResetRecoveryState (void)			// called on genuine unplug
  	{
@@ -121,7 +121,7 @@ index f954af7..59564a7 100644
  }
  
 diff --git a/lib/usb/dwhcidevice.cpp b/lib/usb/dwhcidevice.cpp
-index 66033b4..da42bcb 100644
+index 66033b4..8b412d8 100644
 --- a/lib/usb/dwhcidevice.cpp
 +++ b/lib/usb/dwhcidevice.cpp
 @@ -83,6 +83,7 @@ CDWHCIDevice::CDWHCIDevice (CInterruptSystem *pInterruptSystem, CTimer *pTimer,
@@ -144,7 +144,7 @@ index 66033b4..da42bcb 100644
  		}
  	}
  	else
-@@ -384,45 +382,83 @@ boolean CDWHCIDevice::SubmitAsyncRequest (CUSBRequest *pURB, unsigned nTimeoutMs
+@@ -384,45 +382,92 @@ boolean CDWHCIDevice::SubmitAsyncRequest (CUSBRequest *pURB, unsigned nTimeoutMs
  	return bOK;
  }
  
@@ -219,10 +219,7 @@ index 66033b4..da42bcb 100644
 +
 +	CDWHCIRegister ChanInterruptMask (DWHCI_HOST_CHAN_INT_MASK (nChannel), 0);
 +	ChanInterruptMask.Write ();
- 
--			CDWHCIRegister ChanInterruptMask (DWHCI_HOST_CHAN_INT_MASK (nChannel));
--			ChanInterruptMask.Set (DWHCI_HOST_CHAN_INT_HALTED);
--			ChanInterruptMask.Write ();
++
 +	CDWHCIRegister Character (DWHCI_HOST_CHAN_CHARACTER (nChannel));
 +	Character.Read ();
 +	if (Character.IsSet (DWHCI_HOST_CHAN_CHARACTER_ENABLE))
@@ -230,7 +227,10 @@ index 66033b4..da42bcb 100644
 +		Character.And (~DWHCI_HOST_CHAN_CHARACTER_ENABLE);
 +		Character.Or (DWHCI_HOST_CHAN_CHARACTER_DISABLE);
 +		Character.Write ();
-+
+ 
+-			CDWHCIRegister ChanInterruptMask (DWHCI_HOST_CHAN_INT_MASK (nChannel));
+-			ChanInterruptMask.Set (DWHCI_HOST_CHAN_INT_HALTED);
+-			ChanInterruptMask.Write ();
 +		// it ends with the current (micro-)frame at the latest
 +		for (unsigned i = 0;
 +		     i < 200 && (Character.Read () & DWHCI_HOST_CHAN_CHARACTER_ENABLE);
@@ -248,10 +248,19 @@ index 66033b4..da42bcb 100644
 +	m_pStageData[nChannel] = 0;
 +
 +	FreeChannel (nChannel);
++}
++
++boolean CDWHCIDevice::HasDisconnected (void)
++{
++	// When another device came before the interrupt was handled, only the port tells: it has to be enabled again
++	CDWHCIRegister HostPort (DWHCI_HOST_PORT);
++	return    m_bDisconnected
++	       || (   m_bRootPortEnabled
++		   && !(HostPort.Read () & DWHCI_HOST_PORT_ENABLE));
  }
  
  boolean CDWHCIDevice::DeviceConnected (void)
-@@ -634,14 +670,16 @@ boolean CDWHCIDevice::EnableRootPort (void)
+@@ -634,14 +679,16 @@ boolean CDWHCIDevice::EnableRootPort (void)
  		return FALSE;
  	}
  	
@@ -270,7 +279,7 @@ index 66033b4..da42bcb 100644
  
  	HostPort.Read ();
  	HostPort.And (~DWHCI_HOST_PORT_DEFAULT_MASK);
-@@ -649,7 +687,7 @@ boolean CDWHCIDevice::EnableRootPort (void)
+@@ -649,7 +696,7 @@ boolean CDWHCIDevice::EnableRootPort (void)
  	HostPort.Write ();
  
  	// normally 10ms, seems to be too short for some devices
@@ -279,7 +288,7 @@ index 66033b4..da42bcb 100644
  
  	if (CKernelOptions::Get ()->GetUSBFullSpeed ())
  	{
-@@ -697,7 +735,7 @@ boolean CDWHCIDevice::Reset (void)
+@@ -697,7 +744,7 @@ boolean CDWHCIDevice::Reset (void)
  		return FALSE;
  	}
  	
@@ -288,7 +297,7 @@ index 66033b4..da42bcb 100644
  
  	return TRUE;
  }
-@@ -826,11 +864,24 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
+@@ -826,11 +873,24 @@ boolean CDWHCIDevice::TransferStage (CUSBRequest *pURB, boolean bIn, boolean bSt
  		return FALSE;
  	}
  
@@ -313,7 +322,7 @@ index 66033b4..da42bcb 100644
  	}
  
  	FreeWaitBlock (nWaitBlock);
-@@ -1579,6 +1630,11 @@ void CDWHCIDevice::InterruptHandler (void)
+@@ -1579,6 +1639,11 @@ void CDWHCIDevice::InterruptHandler (void)
  
  			if (HostPort.Get () & DWHCI_HOST_PORT_CONNECT_CHANGED)
  			{
@@ -325,7 +334,7 @@ index 66033b4..da42bcb 100644
  #ifndef USE_USB_FIQ
  				PortStatusChanged (&m_RootPort);
  #else
-@@ -1597,6 +1653,8 @@ void CDWHCIDevice::InterruptHandler (void)
+@@ -1597,6 +1662,8 @@ void CDWHCIDevice::InterruptHandler (void)
  		{
  			//LOGDBG ("Disconnect interrupt");
  
@@ -334,7 +343,7 @@ index 66033b4..da42bcb 100644
  #ifndef USE_USB_FIQ
  			PortStatusChanged (&m_RootPort);
  #else
-@@ -1805,8 +1863,7 @@ boolean CDWHCIDevice::WaitForBit (CDWHCIRegister *pRegister,
+@@ -1805,8 +1872,7 @@ boolean CDWHCIDevice::WaitForBit (CDWHCIRegister *pRegister,
  
  	while ((pRegister->Read () & nMask) ? !bWaitUntilSet : bWaitUntilSet)
  	{

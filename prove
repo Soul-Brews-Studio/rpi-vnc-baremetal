@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory for each board.
+"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory for a Pi 4, twice as long for an A+.
 
   ./prove            everything: first the start times with one Pi alone, then the other cases, seven Pis side by side
   ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late
@@ -727,7 +727,7 @@ def wifi(pi):
     pi.message("country", "there are no radio rules for wifi_country = UK. Great Britain is GB", "a country that is none")
 
     pi.again("wifi_country = th")
-    pi.run("power", "on", "rekey=4")
+    pi.run("power", "on", "group-rekey=4")
     pi.wait("picture", "PICTURE on the screen", 40)
     time.sleep(25)
     pi.run("server", "picture", 333)
@@ -810,10 +810,11 @@ def port(pi):                                                  # the one USB por
     late, keys = pi.used(), pi.typed("back")
     pi.say(late - early < 16 and keys == list("back"), f"pulled out and put back 20 times: {early} KB of memory before, {late} KB after; then it types {' '.join(keys)}")
 
-    before = pi.count(keyboard)
-    pi.qemu(("device_del", {"id": "keyboard"}), ("device_add", {"driver": "usb-kbd", "id": "keyboard", "bus": "usb-bus.0", "port": "1"}))
-    pi.wait("keyboard after a quick swap", keyboard, 15, before)
-    pi.say(pi.typed("quick") == list("quick"), "another keyboard faster than anybody can: it types")
+    for _ in range(10):
+        before = pi.count(keyboard)
+        pi.qemu(("device_del", {"id": "keyboard"}), ("device_add", {"driver": "usb-kbd", "id": "keyboard", "bus": "usb-bus.0", "port": "1"}))
+        pi.wait("keyboard after a quick swap", keyboard, 15, before)
+    pi.say(pi.typed("quick") == list("quick"), "another keyboard in its place, faster than anybody can, 10 times: the last one types")
     take("keyboard")
     here = pi.count(keyboard)
     pi.qemu(("device_add", {"driver": "usb-hub", "id": "socket", "bus": "usb-bus.0", "port": "1"}), .7, ("device_del", {"id": "socket"}), .3,

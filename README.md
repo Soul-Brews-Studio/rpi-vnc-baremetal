@@ -12,8 +12,8 @@ ourselves: that the real one works with this program is not shown. [What was tes
 | | this one | [rpi-vnc-boot](https://github.com/Soul-Brews-Studio/rpi-vnc-boot) |
 |---|---|---|
 | Under the viewer | nothing: [Circle](https://github.com/rsta2/circle), a C++ library, is part of the program | Raspberry Pi OS Lite, 64 bit |
-| Remote picture in the emulator (Pi 4), without the time of the firmware | 2 to 5 seconds | 31 to 40 seconds |
-| Image, compressed | 1.4 MB; there is no download, `just build` makes it | 624 MB |
+| Remote picture in the emulator (Pi 4), without the time of the firmware | 2 to 6 seconds; Pi 3 A+, which has to join a Wi-Fi network first: 7 to 13 | 31 to 40 seconds |
+| Image, compressed | 4.8 MB, for both boards; there is no download, `just build` makes it | 624 MB |
 | Models | Pi 4 Model B, Pi 3 Model A+; one card for both | Pi 3 and 4 emulated; the base image supports more |
 | Network | Pi 4: cable. Pi 3 A+: Wi-Fi, WPA2 at 2.4 GHz | cable or Wi-Fi |
 | Encryption (TLS), SSH | no | yes |
@@ -89,7 +89,7 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [patches/pi3/](patches/pi3), [tools/qemu/](tools/qemu) | the same for the Pi 3 A+, and the emulated Wi-Fi chip with its access point |
 
 `src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
-new emulated Pis, about 60 cases in three minutes. `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).
+new emulated Pis, more than 200 cases for the two boards in about 15 minutes (`just prove pi3a`: only the Pi 3 A+). `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).
 
 Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki):
 [how a Pi 4 starts](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/How-a-Pi-4-starts),
