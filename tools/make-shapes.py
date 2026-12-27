@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 # Writes shapes.c: the outlines of the letters and icons that src/core/paint.c fills, at whatever size the monitor needs.
-#   uv run --with fonttools tools/make-shapes.py Inter-Regular.ttf Inter-SemiBold.ttf LICENSE.txt src/art/catlab-cat.svg src/core/shapes.c
+#   uv run --with fonttools tools/make-shapes.py Inter-Regular.ttf Inter-SemiBold.ttf LICENSE.txt src/core/shapes.c
 # The letters are Inter 4.1: https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip, folder extras/ttf.
 # The icons are ours: SVG paths in a box of 100 x 100, y down. Overlapping parts add up; a part drawn the other way round is a hole.
-# The kitten is the logo of Cat Lab, unchanged: flat outlines, each with its color, one on top of the other.
 import hashlib
-import re
 import sys
 
 from fontTools.pens.cu2quPen import Cu2QuPen
@@ -27,7 +25,11 @@ def box(x, y, w, h, r, hole=False):
             f'H{x + r} A{r},{r} 0 0 1 {x},{y + h - r} V{y + r} A{r},{r} 0 0 1 {x + r},{y} Z ')
 
 
+HEAD = ('M12,14 C10,8 17,5 22,9 L39,23 C46,21 54,21 61,23 L78,9 C83,5 90,8 88,14 L86,42 C92,52 92,62 88,70 '
+        'C81,84 66,92 50,92 C34,92 19,84 12,70 C8,62 8,52 14,42 Z ')
 ICONS = {                                                      # in the order of enum icon in core.h
+    'CAT': HEAD + circle(33, 56, 6.5, True) + circle(67, 56, 6.5, True)
+           + 'M44,68 C44,72 48,75 50,75 C52,75 56,72 56,68 C54,66 46,66 44,68 Z ',
     'PLUG': box(28, 34, 44, 40, 6) + box(38, 74, 24, 8, 2) + box(46, 80, 8, 20, 2)
             + box(35, 8, 9, 24, 2) + box(56, 8, 9, 24, 2),
     'PIN': 'M50,6 C69,6 82,20 82,38 C82,60 50,94 50,94 C50,94 18,60 18,38 C18,20 31,6 50,6 Z ' + circle(50, 38, 13, True),
@@ -42,11 +44,11 @@ WANTED = [*range(0x20, 0x7f), *range(0xa0, 0x180), *range(0x192, 0x193), *range(
 
 
 class Outline:                                                 # numbers: each point is 2x + 1 (a control point) or 2x, then y
-    def __init__(self, sx, sy, dy, dx=0):
-        self.sx, self.sy, self.dy, self.dx, self.out = sx, sy, dy, dx, []
+    def __init__(self, sx, sy, dy):
+        self.sx, self.sy, self.dy, self.out = sx, sy, dy, []
 
     def point(self, p, control=False):
-        return [round(p[0] * self.sx + self.dx) * 2 + control, round(p[1] * self.sy + self.dy)]
+        return [round(p[0] * self.sx) * 2 + control, round(p[1] * self.sy + self.dy)]
 
     def take(self, recorded):
         part = []
@@ -69,7 +71,7 @@ class Outline:                                                 # numbers: each p
 
 
 def main():
-    regular, bold, licence, logo, target = sys.argv[1:]
+    regular, bold, licence, target = sys.argv[1:]
     numbers, shapes, tables, digests = [], [], [], []
 
     def add(outline, advance):
@@ -101,18 +103,6 @@ def main():
         parse_path(path, Cu2QuPen(pen, 0.15, all_quadratic=True))
         add(Outline(10, 10, 0).take(pen.value), 1000)
 
-    with open(logo, encoding='utf-8') as f:
-        svg = f.read()
-    high = float(re.search(r'viewBox="0 0 [\d.]+ ([\d.]+)"', svg)[1])
-    dx, dy, scale = map(float, re.search(r'<g transform="translate\((\S+) (\S+)\) scale\((\S+)\)">', svg).groups())
-    to, colors = 1000 / high, []
-    for path, color in re.findall(r'<path d="([^"]*)" fill="#(\w{6})" */>', svg):
-        pen = RecordingPen()
-        parse_path(path, Cu2QuPen(pen, 1, all_quadratic=True))
-        add(Outline(scale * to, scale * to, dy * to, dx * to).take(pen.value), 1000)
-        colors.append(f'0x{color.lower()}')
-    assert len(colors) == svg.count('<path ')
-
     with open(licence, encoding='utf-8') as f:
         text = f.read()
     out = ['// Outlines of letters and icons for paint.c. Made by tools/make-shapes.py: do not edit.', '//',
@@ -130,8 +120,6 @@ def main():
     out += [line, '};', '', '// Where a shape starts, and how far it is to the next letter', 'const struct shape shapes[] = {']
     rows = [f'{{{a},{b}}},' for a, b in shapes]
     out += ['    ' + ' '.join(rows[i:i + 9]) for i in range(0, len(rows), 9)] + ['};', f'const int shape_icons = {icons};', '']
-    out += ['// The kitten: the shapes after the icons, from the lowest to the highest', f'const int shape_cat = {icons + len(ICONS)}, cat_shapes = {len(colors)};',
-            'const uint32_t cat_colors[] = {'] + ['    ' + ' '.join(f'{c},' for c in colors[i:i + 13]) for i in range(0, len(colors), 13)] + ['};', '']
     out += ['// Each character and the number of its shape, sorted by character: regular, semibold']
     out += [f'const int letter_count[2] = {{ {len(tables[0])}, {len(tables[1])} }};']
     out += [f'const uint16_t letters[2][{max(map(len, tables))}][2] = {{']

@@ -28,16 +28,18 @@ static void middle(struct canvas *c, int x, int w, int y, int size, bool bold, u
 
 // ---- the first seconds
 
-void desk_start(struct canvas *c, unsigned ms)
+void desk_start(struct canvas *c, unsigned ms, bool first)
 {
     const struct size s = size_of(c);
-    const int cat = S(250), w = S(210), h = S(6) < 2 ? 2 : S(6), done = ms >= 5000 ? w : (int)(w * ms / 5000);
-    paint_box(c, (struct rect){ 0, 0, c->w, c->h }, 0, 0x0a1626, 0x0a1626, 256);
-    paint_cat(c, (c->w - cat * 3 / 5) / 2, c->h / 2 - S(200), cat);
-    middle(c, 0, c->w, c->h / 2 + S(98), S(30), true, 0xf5f5f7, "Cat Lab OS");
-    const struct rect bar = { (c->w - w) / 2, c->h / 2 + S(134), w, h };
-    paint_box(c, bar, h / 2, 0x2c3850, 0x2c3850, 256);
-    if (done > h) paint_box(c, (struct rect){ bar.x, bar.y, done, h }, h / 2, 0xf5f5f7, 0xf5f5f7, 256);
+    const int cat = S(420), w = S(210), h = S(6) < 2 ? 2 : S(6), done = ms >= 5000 ? w : (int)(w * ms / 5000);
+    if (first) {
+        paint_box(c, (struct rect){ 0, 0, c->w, c->h }, 0, 0xffffff, 0xffffff, 256);
+        paint_cat(c, (c->w - cat * 452 / 700) / 2, c->h / 2 - S(290), cat);
+        middle(c, 0, c->w, c->h / 2 + S(182), S(30), true, INK, "Cat Lab OS");
+    }
+    const struct rect bar = { (c->w - w) / 2, c->h / 2 + S(214), w, h };
+    paint_box(c, bar, h / 2, 0xe2e2e6, 0xe2e2e6, 256);
+    if (done > h) paint_box(c, (struct rect){ bar.x, bar.y, done, h }, h / 2, INK, INK, 256);
 }
 
 // ---- the desktop

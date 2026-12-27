@@ -133,8 +133,7 @@ static void *scratch(size_t bytes)
     return block ? memset(block, 0, bytes) : NULL;
 }
 
-// x: in 1/256 of a pixel. end: the first row that stays as it is
-static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha, int end)
+static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha)     // x: in 1/256 of a pixel
 {
     const int16_t *points = shape_points + shapes[number].at;
     if (!*points || size < 1 || size > 2000) return;
@@ -146,7 +145,7 @@ static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t
     outline(&m, points, size, (x & 255) - r.x * 256, -r.y * 256);
     for (int row = 0; row < m.h; row++) {
         const int to = y + r.y + row;
-        if (to < 0 || to >= least(c->h, end)) continue;
+        if (to < 0 || to >= c->h) continue;
         uint32_t *px = c->px + (size_t)to * c->w;
         const int32_t *cell = m.cell + (size_t)row * (m.w + 2);
         for (int i = 0, sum = 0; i < m.w; i++) {
@@ -159,20 +158,7 @@ static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t
 
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
 {
-    shape(c, shape_icons + icon, x * 256, y, size, color, alpha, c->h);
-}
-
-static void cat(struct canvas *c, int x, int y, int high, int end)
-{
-    for (int i = 0; i < cat_shapes; i++) shape(c, shape_cat + i, x * 256, y, high, cat_colors[i], 256, end);
-}
-
-void paint_cat(struct canvas *c, int x, int y, int high) { cat(c, x, y, high, c->h); }
-
-void paint_badge(struct canvas *c, int x, int y, int size)
-{
-    paint_box(c, (struct rect){ x, y, size, size }, size * 23 / 100, 0xffffff, 0xf7dbe6, 256);
-    cat(c, x + size * 9 / 100, y + size * 10 / 100, size * 138 / 100, y + size);
+    shape(c, shape_icons + icon, x * 256, y, size, color, alpha);
 }
 
 // ---- text: UTF-8. There is a "?" for each character that the font does not have, and for each byte that belongs to no character
@@ -219,7 +205,7 @@ int paint_text(struct canvas *c, int x, int y, int size, bool bold, uint32_t col
     while (*t) {
         const int s = letter(next(&t), bold), left = at * size * 256 / 1000;
         if (x + (left >> 8) >= c->w) break;
-        shape(c, s, x * 256 + left, y, size, color, 256, c->h);
+        shape(c, s, x * 256 + left, y, size, color, 256);
         at += shapes[s].advance;
     }
     return x + at * size / 1000;
@@ -281,6 +267,30 @@ static void smear(uint32_t *px, int step, int n, int radius, uint32_t *copy)    
     }
 #undef ADD
 #undef AT
+}
+
+static void ink(struct canvas *c, int x, int y, int w, int h, const uint8_t *file, size_t n)    // makes darker what is there, as ink does
+{
+    if (w < 1 || h < 1 || w > 2000 || h > 2000) return;
+    struct canvas p = { malloc((size_t)w * h * sizeof *p.px), w, h };
+    const struct rect r = on(c, (struct rect){ x, y, w, h });
+    if (p.px && paint_picture(&p, file, n)) {
+        for (int i = r.y; i < r.y + r.h; i++) {
+            for (int k = r.x; k < r.x + r.w; k++) {
+                uint32_t *px = &c->px[(size_t)i * c->w + k];
+                *px = mix(0, *px, ((p.px[(size_t)(i - y) * w + k - x] & 255) * 257 + 128) >> 8);
+            }
+        }
+    }
+    free(p.px);
+}
+
+void paint_cat(struct canvas *c, int x, int y, int high) { ink(c, x, y, high * 452 / 700, high, cat, cat_size); }
+
+void paint_badge(struct canvas *c, int x, int y, int size)
+{
+    paint_box(c, (struct rect){ x, y, size, size }, size * 23 / 100, 0xffffff, 0xffffff, 256);
+    ink(c, x, y, size, size, cat_head, cat_head_size);
 }
 
 void paint_glass(struct canvas *c, struct rect r, int radius, int blur, uint32_t color, int alpha)     // what is behind it shines through
