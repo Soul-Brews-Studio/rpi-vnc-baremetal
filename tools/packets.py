@@ -1,6 +1,7 @@
-"""packets.py [echo]: a computer at 10.0.2.77 on the Pi's cable that sends what no real one would send, one frame at a time. The Pi has
-the address 10.0.2.15 and looks for a VNC server at 10.0.2.77. After each case the Pi has to answer a ping; one line for each case.
-echo: only 10000 echo requests of an unknown kind; what they do to the memory is for the caller to see.
+"""packets.py [echo | type0 | dhcp]: a computer at 10.0.2.77 on the Pi's cable that sends what no real one would send, or loses what it gets.
+The Pi has the address 10.0.2.15 and looks for a VNC server at 10.0.2.77. After most cases it has to answer a ping; one line for each case.
+echo, type0: only 10000 echo requests of an unknown kind, or frames of type 0; what they do to the memory is for the caller to see.
+dhcp: before the Pi starts. It gives the Pi an address as few DHCP servers do, and two routers; the Pi looks for screen.example.
 Needs to be root in the test container, for a raw socket on tap0."""
 import socket, struct, sys, time
 
@@ -10,6 +11,7 @@ FIN, SYN, RST, PUSH, ACK = 1, 2, 4, 8, 16
 cable = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
 cable.bind(("tap0", 0))
 mac, pings = ME, 0                                              # where 10.0.2.77 is now
+here = {MY_IP: None}                                            # who is at this end of the cable, and where, if not at "mac". Empty: nobody answers
 
 
 def checksum(b):
@@ -41,9 +43,15 @@ def echo(number, code=0, source=MY_IP, piece=0):
     packet(1, m[:2] + struct.pack(">H", checksum(m)) + m[4:], source=source, piece=piece)
 
 
-def arp(kind, target, to=None, source=None):                    # 1: who has target? 2: an answer
+def unreachable(port, seq):                                     # the network says so about a segment of the viewer
+    lost = struct.pack(">BBHHHBBH", 0x45, 0, 40, 1, 0, 64, 6, 0) + PI_IP + MY_IP + struct.pack(">HHI", port, 5900, seq & 0xffffffff)
+    m = struct.pack(">BBHI", 3, 1, 0, 0) + lost
+    packet(1, m[:2] + struct.pack(">H", checksum(m)) + m[4:])
+
+
+def arp(kind, target, to=None, source=None, sender=MY_IP):      # 1: who has target? 2: an answer
     asked = PI if kind == 2 else bytes(6)
-    frame(0x806, struct.pack(">HHBBH", 1, 0x800, 6, 4, kind) + (source or mac) + MY_IP + asked + target, to, source)
+    frame(0x806, struct.pack(">HHBBH", 1, 0x800, 6, 4, kind) + (source or mac) + sender + asked + target, to, source)
 
 
 def frames(seconds):                                            # from the Pi; meanwhile 10.0.2.77 says where it is, when asked
@@ -54,10 +62,10 @@ def frames(seconds):                                            # from the Pi; m
             f, about = cable.recvfrom(4096)
         except TimeoutError:
             return
-        if about[2] == 4 or f[6:12] != PI:                      # what we have sent ourselves
+        if about[2] == 4 or PI and f[6:12] != PI:               # what we have sent ourselves
             continue
-        if f[12:14] == b"\x08\x06" and f[21] == 1 and f[38:42] == MY_IP:
-            arp(2, PI_IP)
+        if f[12:14] == b"\x08\x06" and f[21] == 1 and f[38:42] in here:
+            arp(2, PI_IP, source=here[f[38:42]], sender=f[38:42])
         yield f
 
 
@@ -124,31 +132,107 @@ def talk(port, mine, theirs, data, n, window=60000):            # says data, and
     return mine, theirs
 
 
-def login():                                                    # a real one, up to where the viewer has more to say than it may
+def login(window=0):                                            # a real one, up to where the viewer has more to say than it may
     port, theirs = connected()
     mine, theirs = talk(port, 1001, theirs, b"RFB 003.008\n", 12)
     mine, theirs = talk(port, mine, theirs, b"\1\1", 1)
     mine, theirs = talk(port, mine, theirs, b"\0\0\0\0", 1)
     screen = struct.pack(">HHBBBBHHHBBBxxxI", 64, 64, 32, 24, 0, 1, 255, 255, 255, 16, 8, 0, 4) + b"none"
-    mine, theirs = talk(port, mine, theirs, screen, 0, window=0)
+    mine, theirs = talk(port, mine, theirs, screen, 54 if window else 0, window=window)
     time.sleep(0.3)
     return port, mine, theirs
 
 
-PI = b""
+def taken(port, until, seconds=2):                              # the viewer has all bytes before this number
+    return any(f[12:14] == b"\x08\0" and f[23] == 6 and f[34:38] == struct.pack(">HH", port, 5900) and f[47] & ACK and
+               struct.unpack(">I", f[42:46])[0] == until for f in frames(seconds))
+
+
+def said(port, seq, seconds=3):                                 # the viewer says something with this number: how long that took, and what it is
+    start = time.time()
+    return next(((time.time() - start, data) for p, s, _, data, _ in segments(seconds) if p == port and s == seq & 0xffffffff and data), (99, b""))
+
+
+def dhcp():
+    global PI
+    names = [ip("10.0.2.78"), ip("10.0.2.79")]                  # two routers, and behind them two name servers
+    routers = [ME[:5] + b"\x78", ME[:5] + b"\x79"]
+    here.update(zip(names, routers))
+    everybody = False
+
+    def asked(seconds):                                         # the next one: a DHCP message or a question for a name
+        for f in frames(seconds):
+            if f[12:14] == b"\x08\0" and f[23] == 17 and f[36:38] in (b"\0\x43", b"\0\x35"):
+                return f
+        raise SystemExit("no   the Pi does not ask any more")
+
+    def answer(f, kind, lease, router=0, **times):              # to the address in it, whatever the Pi wants; or to all, until it has one
+        to_all = everybody and f[54:58] == bytes(4)
+        options = {53: bytes([kind]), 54: MY_IP, 1: ip("255.255.255.0"), 3: names[router], 6: ip("192.0.2.53")[:3] + bytes([53 + router]),
+                   51: struct.pack(">I", lease), **{{"renew": 58, "rebind": 59}[k]: struct.pack(">I", v) for k, v in times.items()}}
+        m = b"\2\1\6\0" + f[46:50] + bytes(8) + PI_IP + bytes(8) + PI + bytes(202) + b"\x63\x82\x53\x63"
+        m += b"".join(bytes([k, len(v)]) + v for k, v in options.items()) + b"\xff"
+        packet(17, struct.pack(">HHHH", 67, 68, 8 + len(m), 0) + m, ALL if to_all else PI, target=ALL[:4] if to_all else PI_IP)
+
+    def offer(f, lease, **times):                               # does the Pi want this one? If it does, it does not get it. And what it asks next
+        answer(f, 2, lease, **times)
+        f = asked(20)
+        wants = f[284] == 3
+        if wants:
+            answer(f, 6, lease)
+            f = asked(20)
+        return wants, f
+
+    f = asked(40)
+    PI = f[6:12]
+    good, f = offer(f, 3600)
+    say(good, "a DHCP server that answers to the address it offers, not to everybody")
+    everybody = not good
+    for what, lease, times in (("only the time to rebind, less than half of the lease", 3600, {"rebind": 1000}),
+                               ("a time to renew that is longer than the lease", 3600, {"renew": 5000})):
+        good, f = offer(f, lease, **times)
+        say(good, "a DHCP server that names " + what)
+    answer(f, 2, 1)
+    answer(asked(20), 5, 1)
+    start, renewed, questions, end = time.time(), [], [], time.time() + 20
+    while time.time() < end:
+        f = asked(20)
+        if f[37] == 0x43:                                       # it renews, and from now on there is another router and name server
+            answer(f, 5, 1, router=1)
+            renewed.append(time.time() - start)
+            if len(renewed) == 1:
+                end = time.time() + 7
+        else:
+            questions.append((f[42:44], f[30:34], f[:6]))
+            if questions[-1][1:] == (ip("192.0.2.54"), routers[1]):
+                break
+    same = max([sum(q[0] == one[0] for q in questions) for one in questions] or [0])
+    say(same > 1, f"a name server that says nothing gets the same question {same} time{'s' * (same != 1)}")
+    say(0 < len(renewed) < 3, f"a lease of 1 s: renewed {len(renewed)} times in {time.time() - start:.0f} s")
+    say(questions[-1:] and questions[-1][1:] == (ip("192.0.2.54"), routers[1]),
+        "a renewal that names another router and name server: the next question goes there")
+
+
+PI = b""                                                        # its MAC address
+if sys.argv[1:] == ["dhcp"]:
+    dhcp()
+    sys.exit()
 cable.settimeout(20)
 arp(1, PI_IP, ALL)
-while not PI:                                                   # its MAC address
+while not PI:
     f, about = cable.recvfrom(4096)
     PI = f[6:12] if about[2] != 4 and PI_IP in (f[26:30], f[28:32]) else b""
 if not alive(20):
     raise SystemExit("no   there is no Pi at 10.0.2.15")
-if sys.argv[1:] == ["echo"]:
+if sys.argv[1:]:
     for i in range(10000):
-        echo(i, code=1)
+        if sys.argv[1] == "echo":
+            echo(i, code=1)
+        else:
+            frame(0, bytes(46))
         if i % 100 == 0:
             time.sleep(0.01)
-    survives("10000 echo requests of an unknown kind")
+    survives("10000 of them")
     sys.exit()
 
 packet(17, b"x" * 20, ALL, target=ALL[:4], total=0)
@@ -185,6 +269,89 @@ tcp(port, mine, theirs, ACK)
 heard = sum(len(data) for p, _, _, data, _ in segments(1) if p == port)
 survives(f"another segment size in the middle of a connection (then the viewer said {heard} bytes more)")
 over(port, mine)
+
+bell, nothing = b"\2", bytes(4)                                 # nothing: a new picture without a change. The viewer asks for the next one, 10 bytes
+port, mine, theirs = login(60000)
+unreachable(port, theirs)
+time.sleep(0.2)
+tcp(port, mine, theirs, PUSH | ACK, bell)
+say(taken(port, mine + 1), "\"unreachable\" from the network does not end a connection that works")
+over(port, mine + 1)
+port, seq, _ = attempt()
+unreachable(port, seq)
+say(next((p for p, _, flags, _, _ in segments(4) if flags == SYN), port) != port, "but it ends an attempt to connect: the next thing is a new one")
+
+port, mine, theirs = login(60000)
+for i in range(100, 130):                                       # it has to forget somebody, us
+    echo(1, source=ip(f"10.0.2.{i}"))
+for _ in frames(3):
+    pass
+address = here.popitem()
+tcp(port, mine, theirs, PUSH | ACK, bell)
+asked = sum(f[12:14] == b"\x08\x06" and f[38:42] == MY_IP for f in frames(3))      # who has 10.0.2.77? Nobody says anything
+here.update([address])
+tcp(port, mine + 1, theirs, PUSH | ACK, bell)
+say(asked > 2 and taken(port, mine + 2, 4), f"{asked} ARP questions without an answer do not end a connection")
+over(port, mine + 2)
+
+port, mine, theirs = login(60000)                               # what the viewer says gets lost, five times 10 bytes
+for i in range(5):
+    tcp(port, mine, theirs, PUSH | ACK, nothing)
+    mine += 4
+said(port, theirs + 40)
+first, _ = said(port, theirs, 5)
+tcp(port, mine, theirs + 10, ACK)
+second, _ = said(port, theirs + 10, 5)                          # and this one once more
+later, _ = said(port, theirs + 10, 5)
+say(first < 3 and second < 0.6, f"5 segments of the viewer are lost: the first comes again after {first:.1f} s, and the second {second:.1f} s after its receipt")
+say(later < 2.6, f"lost again: it comes {later:.1f} s later, the time after one loss and not after two")
+over(port, mine)
+
+port, mine, theirs = login(60000)                               # nothing gets lost, but each receipt comes 1.3 s after its segment
+begin, seen, again, late, end = theirs, set(), [0] * 9, [], time.time() + 20
+for i in range(3):
+    tcp(port, mine, theirs, PUSH | ACK, nothing * 6)            # it asks six times
+    mine += 24
+    while (theirs < begin + 60 * (i + 1) or i == 2 and late) and time.time() < end:
+        for p, seq, _, data, _ in segments(0.02):
+            if p == port and data:
+                again[(seq - begin & 0xffffffff) // 60] += seq in seen
+                seen.add(seq)
+                late.append((time.time() + 1.3, seq, len(data)))
+        while late and late[0][0] < time.time():
+            _, seq, n = late.pop(0)
+            theirs += n * (seq == theirs & 0xffffffff)
+            tcp(port, mine, theirs, ACK)
+say(theirs >= begin + 180 and not any(again[1:]),
+    f"a slow network that loses nothing: of 6 segments at a time the viewer says {again[0]}, then {again[1]}, then {again[2]} once more")
+over(port, mine)
+
+port, mine, theirs = login(60000)
+tcp(port, mine, theirs, PUSH | ACK, nothing)
+_, whole = said(port, theirs)
+tcp(port, mine + 4, theirs + 3, ACK)
+_, rest = said(port, theirs + 3)
+say(len(whole) == 10 and rest == whole[3:], f"3 of {len(whole)} bytes have arrived: the viewer says {rest.hex() or 'nothing'} again, after {whole.hex()}")
+over(port, mine + 4)
+
+port, mine, theirs = login(60000)                               # clipboards of different sizes, with text that no message begins with
+words, good = b"".join(b"\3\0\0\0" + struct.pack(">I", i % 7) + b"\xff" * (i % 7) for i in range(80)), []
+for *pieces, end in (((0, 100), (200, 300), (50, 250), 300), ((400, 500), (300, 450), 500), ((600, 700), (550, 650), (500, 600), 700),
+                     ((700, len(words)), len(words))):
+    for a, b in pieces:
+        tcp(port, mine + a, theirs, PUSH | ACK, words[a:b])
+    good.append(taken(port, mine + end))
+mine += len(words)
+tcp(port, mine, theirs, PUSH | ACK, nothing)
+say(all(good) and len(said(port, theirs)[1]) == 10, "segments that come again with other borders, and overlap: "
+    f"{sum(good)} of {len(good)} times the viewer has all of it at once, and understands it")
+over(port, mine + 4)
+
+port, seq, _ = attempt()
+tcp(port, 1000, seq + 1, SYN | PUSH | ACK, b"RFB 003.008\n")
+_, heard = said(port, seq + 1)
+say(heard == b"RFB 003.008\n", f"a server that says its version together with its SYN: the viewer says {heard.decode(errors='replace').strip() or 'nothing'}")
+over(port, 1013)
 
 port, mine, theirs = login()                                    # the viewer hangs up, but this server does not take what it still has to say
 mine, theirs = talk(port, mine, theirs, b"\xff", 0, window=0)
