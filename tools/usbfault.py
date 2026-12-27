@@ -1,8 +1,8 @@
 """usbfault.py CASE: faults that QEMU's USB devices do not have, for the program while it runs, through QEMU's own debugger port.
 It says "ready", waits until the program gets there, and goes away again. /pi/kernel.elf says where everything is.
   silent N          the next N first questions to a device get no answer
-  power PORT S C    the hub that reports something next has just lost the power of its sockets 1 and 2; PORT 0: it says so itself, with status S and
-                    change C; else its socket PORT says it. Asked again, it answers as it is
+  power PORT S C [lost]  the hub that reports something next has just lost the power of its sockets 1 and 2; PORT 0: it says so itself, with status S and
+                    change C; else its socket PORT says it. Asked again, it answers as it is; or, with "lost", not at all
   edge N            the memory for the next N bytes begins 64 bytes before a multiple of 64 KB; says where these N bytes from a device go
   contexts          when the next device is there: where the controller keeps each of them
   held              the controller does not let go of the next device that is pulled out
@@ -95,19 +95,24 @@ def silent(n):
         answer(-1)
 
 
-def power(port, status, change):
+def power(port, status, change, lost=""):
     port = int(port)
     begin = go("CUSBStandardHub::HandlePortStatusChange")
     before = [get(r) for r in range(32)]
     if not port:
         put(LR, begin)
         put(PC, symbols["CUSBStandardHub::HandleHubStatusChange"])
-    while go("CUSBHostController::ControlMessage") and (get(3) & 255, get(5) & 65535) != (0, port):       # GET_STATUS
-        pass
+    def asked():                                                # GET_STATUS
+        while go("CUSBHostController::ControlMessage") and (get(3) & 255, get(5) & 65535) != (0, port):
+            pass
+    asked()
     for p in 1, 2:
         call("CUSBHostController::ControlMessage", get(0), get(1), 0x23, 1, 8, p, 0, 0)                   # CLEAR_FEATURE PORT_POWER
     write(get(6), struct.pack("<HH", int(status, 0), int(change, 0)))
     answer(4)
+    if lost:
+        asked()
+        answer(-1)
     if not port:
         go(begin)
         for r, a in enumerate(before): put(r, a)
