@@ -276,11 +276,12 @@ async function desktop() {                                     // Cat Lab OS und
   await sleep(1500);
   check('nobody gets to a server that he has not pressed', await shows() === 1 && !(await log()).slice(from).includes('another server was chosen'), (await log()).slice(from));
 
-  // The chosen one goes away, while the other one is still there
+  // After a new start it takes the first one of the list by itself. That one goes away just before somebody clicks on it
   from = (await log()).length;
-  await tap1(300, 365);
-  await until('PICTURE on the screen: Another computer', 20, from);
-  await chord('d');
+  await click('power');
+  await click('power');
+  await until('the picture of Another computer (192.0.2.21:5900) is ready', 30, from);
+  await sleep(1300);
   from = (await log()).length;
   await run('other = false; catlab.demo.on = false; catlab.demo.on = true');
   await sleep(150);
