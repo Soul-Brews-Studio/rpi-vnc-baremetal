@@ -19,7 +19,14 @@ password =
 # yes: only show the screen. no: a keyboard and mouse on this Pi control that computer.
 view_only = no
 
-# This version needs a network cable, it has no Wi-Fi.
+# Wi-Fi, only for a Raspberry Pi 3 Model A+, which has no other network. A Raspberry Pi 4 needs a network cable in this version.
+# All three lines: the name of the network, exactly as it is written; its password; and your country in two letters, like TH, DE or US,
+# because each country has its own radio rules. 2.4 GHz, WPA2 with a password. Whoever has this SD card can read the password.
+wifi =
+wifi_password =
+wifi_country =
+
+# The address of this Pi.
 # dhcp, or a fixed address for this Pi, like 192.0.2.10/24 (then gateway and dns too, if you need them)
 # With one cable straight to the other computer: 169.254.10.10/16
 address = dhcp

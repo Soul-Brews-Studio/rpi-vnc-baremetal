@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory.
+"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory for each board.
 
   ./prove            everything: first the start times with one Pi alone, then the other cases, seven Pis side by side
   ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late
-                     only these parts
+                     only these parts, with a Raspberry Pi 4
+  ./prove pi3a       everything with a Raspberry Pi 3 Model A+, or some parts: ./prove pi3a wifi usb. It has "wifi" and "port" instead of
+                     "cable", "packets" and "late"
+  RPI_VNC_NAME=other RPI_VNC_VIEW=6400 ./prove ... beside another one. RPI_VNC_ROWS=2: not more than two Pis side by side
 
 It ends with 0 only if every line of results.txt says ok. The page "What was tested" in the wiki shows the last complete run.
 """
@@ -18,7 +21,10 @@ results, printing = {}, threading.Lock()
 
 class Pi:
     def __init__(self, part, port):
-        self.part, self.name = part, f"rpi-vnc-baremetal-prove-{part}"
+        self.part, self.name = part, f"{os.environ.get('RPI_VNC_NAME', 'rpi-vnc-baremetal')}-prove-{part}"
+        self.a_plus = part.startswith("a+")
+        self.name = self.name.replace("+", "")
+        self.joined = "joined" if self.a_plus else "cable in"  # so its log says that the network is there
         self.steps, self.began = [], time.monotonic()
         self.env = {**os.environ, "RPI_VNC_NAME": self.name, "RPI_VNC_VIEW": str(port)}
         self.dir = RUNS / self.name
@@ -32,6 +38,8 @@ class Pi:
         return "\n".join([self.log(), "---- what was done (clock, seconds, the last line of the Pi)", *self.steps, f"---- load {os.getloadavg()}", seen])
 
     def run(self, *args, ok=(0,)):
+        if args[0] == "new" and self.a_plus:
+            args = "new", "pi3a", *args[1:]
         self.did("run " + " ".join(map(str, args)))
         r = subprocess.run([LAB / "run", *map(str, args)], env=self.env, text=True, capture_output=True)
         if r.returncode not in ok:
@@ -40,7 +48,7 @@ class Pi:
 
     def say(self, good, text):
         with printing:
-            line = f"{'ok    ' if good else 'FAILED'} {self.part:8} {text}"
+            line = f"{'ok    ' if good else 'FAILED'} {self.part:{11 if self.a_plus else 8}} {text}"
             results.setdefault(self.part, []).append(line)
             print(line, flush=True)
 
@@ -87,7 +95,10 @@ for c in json.load(sys.stdin):
         return " 0 of " in " " + pixels.splitlines()[-1], pixels.splitlines()[-1]
 
     def shot(self, name):
-        self.run("shot", PROOF / f"{name}.png")
+        self.run("shot", PROOF / f"{self.part}-{name}.png" if self.a_plus else PROOF / f"{name}.png")
+
+    def proof(self, name):
+        return PROOF / f"{'a+' * self.a_plus}{name}.log"
 
     def message(self, name, words, what="the screen says why there is no picture"):    # a picture of the waiting screen, and that it says these words
         end, said = time.time() + 5, ""
@@ -101,7 +112,7 @@ i = Image.open("/pi/shown.png").convert("RGB")
 def count(color, *area): return list(i.crop(area).getdata()).count(color)
 print(count((255, 95, 87), 92, 131, 106, 145) > 100, count((29, 29, 31), 100, 170, 590, 215) > 500, count((85, 85, 92), 100, 215, 590, 340) > 150)'""").strip()
         good = seen == "True True True" and words in said
-        self.say(good, f"{what}: \"{words}\", proof/{name}.png" + ("" if good else f"; last: {said}, {seen}"))
+        self.say(good, f"{what}: \"{words}\", proof/{f'{self.part}-' * self.a_plus}{name}.png" + ("" if good else f"; last: {said}, {seen}"))
 
     def back(self, what, repair, seconds=60):                  # repair something, and wait for the picture
         before, start = len(self.pictures()), time.time()
@@ -178,7 +189,7 @@ def start(pi):
     pi.run("new")
     pi.power_on("image as built, nothing typed, first start of the card")
     pi.shot("picture")
-    (PROOF / "start.log").write_text(pi.log())
+    pi.proof("start").write_text(pi.log())
     times = []
     for _ in range(5):
         pi.run("power", "off")
@@ -223,7 +234,7 @@ def server(pi):
     pi.wait("connection that breaks", "ended after", 60, ended + 1)
     looks = pi.exec("/usr/bin/python3 -I /lab/tools/steady.py 8").strip()
     pi.say(looks.endswith(" 0 of them without the message"), f"a server hangs up in the middle of every first picture, nothing blinks: {looks}")
-    (PROOF / "server.log").write_text(pi.log())
+    pi.proof("server").write_text(pi.log())
 
 
 def hostile(pi):
@@ -246,7 +257,7 @@ def hostile(pi):
     pi.back("a server that floods the Pi and never listens, 8 times, then a good one again", lambda: pi.run("server", "start"))
     after = pi.used()
     pi.say(after < memory + 40000 and pi.count("rpi-vnc-baremetal on a") == 1, f"memory: {memory} KB before all of them, {after} KB after")
-    (PROOF / "hostile.log").write_text(pi.log())
+    pi.proof("hostile").write_text(pi.log())
 
 
 def sizes(pi):
@@ -318,7 +329,7 @@ def cable(pi):
     time.sleep(1)
     pi.message("network-dead", "The server stopped answering")
     pi.back("network dead somewhere on the way, the Pi's own cable still in", lambda: pi.link("up"))
-    (PROOF / "cable.log").write_text(pi.log())
+    pi.proof("cable").write_text(pi.log())
 
 
 def packets(pi):
@@ -338,7 +349,7 @@ def packets(pi):
         pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
     starts = pi.count("rpi-vnc-baremetal on a")
     pi.say(starts == 1, f"after all of that the program has started {starts} time{'s' * (starts != 1)}")
-    (PROOF / "packets.log").write_text(pi.log())
+    pi.proof("packets").write_text(pi.log())
 
     pi.again("server = 10.0.2.3", "address =")                 # nobody has this address yet
     room = lambda command: subprocess.run(["docker", "exec", pi.name, "bash", "-c", command], check=True)
@@ -357,7 +368,7 @@ rm -f /tmp/leases; exec "${a[@]/10.0.2.15,10.0.2.50/10.0.2.60,10.0.2.70}"
             lambda: (room("ip addr add 10.0.2.3/24 dev tap0"), pi.run("server", "start", "1280x720", "-interface", "10.0.2.3")))
     addresses, starts = dict.fromkeys(re.findall(r"cable in, address ([0-9.]+)", pi.log())), pi.count("rpi-vnc-baremetal on a")
     pi.say(starts == 1, f"its addresses were {' and '.join(addresses)}, and the program started {starts} time{'s' * (starts != 1)}")
-    (PROOF / "moved.log").write_text(pi.log())
+    pi.proof("moved").write_text(pi.log())
 
     pi.again("server = screen.example", "address = 10.0.2.15/24", "dns = 192.0.2.53")
     pi.run("power", "on")
@@ -373,7 +384,7 @@ rm -f /tmp/leases; exec "${a[@]/10.0.2.15,10.0.2.50/10.0.2.60,10.0.2.70}"
     pi.run("power", "on")
     for line in r.communicate()[0].splitlines() or ["no nothing was tried"]:
         pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
-    (PROOF / "dhcp.log").write_text(pi.log())
+    pi.proof("dhcp").write_text(pi.log())
 
 
 def late(pi):                                                  # a Pi that has been on for long
@@ -394,7 +405,7 @@ def late(pi):                                                  # a Pi that has b
         pi.say(good and starts == pictures == 1 and typed == HELLO and end - 26 < clock < end - 20,
                f"on for {days} days: it started {starts} time{'s' * (starts != 1)}, {pictures} picture{'s' * (pictures != 1)}; then the server's picture "
                f"changes: {pixels}; the server got {' '.join(typed)}")
-        (PROOF / f"late-{days}.log").write_text(pi.log())
+        pi.proof(f"late-{days}").write_text(pi.log())
 
 
 def login(pi):
@@ -402,7 +413,7 @@ def login(pi):
     pi.run("server", "password", "secret7")
     pi.run("set", "server = 10.0.2.2", "password = secret7", "view_only = yes", "address = 10.0.2.77/24")
     pi.power_on("fixed address, fixed server, VNC password, view only")
-    pi.say("cable in, address 10.0.2.77" in pi.log(), "the Pi has the fixed address 10.0.2.77")
+    pi.say(f"{pi.joined}, address 10.0.2.77" in pi.log(), "the Pi has the fixed address 10.0.2.77")
     limit = re.findall(r"slower above (\d+) C", pi.log())
     pi.say(limit == ["78"], f"cmdline.txt on the card is read: the processor gets slower above {' '.join(limit)} C")
     got = re.findall(r"\((Raw\w+)\)", pi.events(lambda: [pi.run("type", "abc"), pi.run("point", 200, 300), pi.run("click", "left"), pi.run("click", "up")]))
@@ -537,7 +548,7 @@ def usb(pi):
     keys = pi.typed("hub")
     pi.say(keys == list("hub"), f"a hub is pulled out while the Pi looks for what is in it: a keyboard that is plugged in next types: {' '.join(keys)}")
     faults(pi)
-    (PROOF / "usb.log").write_text(pi.log())
+    pi.proof("usb").write_text(pi.log())
 
 
 def faults(pi):                                                # the rest of the USB part: a mouse and a keyboard are in
@@ -658,16 +669,174 @@ def again(pi):
     pi.say(good, f"memory: {early} KB after 20 connections, {middle} KB after 40, {late} KB after {pi.count('connected to')}")
 
 
-PARTS = {"start": (start, 6200), "server": (server, 6210), "hostile": (hostile, 6220), "sizes": (sizes, 6230), "cable": (cable, 6240), "login": (login, 6250),
-         "names": (names, 6260), "usb": (usb, 6270), "mistake": (mistake, 6280), "hang": (hang, 6290), "again": (again, 6300),
-         "packets": (packets, 6310), "late": (late, 6320)}
-# About equally long
-SIDE_BY_SIDE = [["server", "mistake"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets", "late"]]
+def wifi(pi):
+    says = lambda words, seconds=40: pi.wait(words, "on the screen: " + re.escape(words), seconds)
+    pi.run("new")
+    pi.run("set", "wifi =", "wifi_password =", "wifi_country =")
+    pi.run("power", "on")
+    says("The Wi-Fi is not set up yet")
+    time.sleep(2)
+    pi.message("not-set-up", "Fill in wifi, wifi_password and wifi_country", "vnc.txt as it comes")
+    pi.say(pi.count("Wi-Fi \"") == 0, "without a name in vnc.txt the radio stays off")
+
+    pi.again("wifi = dog lab", "wifi_password = warm paws", "wifi_country = TH")
+    pi.run("power", "on")
+    says("Looking for the Wi-Fi network")
+    says("The Wi-Fi network is not there")
+    time.sleep(1)
+    pi.message("not-there", "Its name in vnc.txt has to be exact", "no network has this name")
+    pi.back("a network with this name is switched on", lambda: pi.run("wifi", "ssid=dog lab"))
+
+    gone = pi.count("ended after .*Wi-Fi network is gone")
+    pi.run("wifi", "up=off")
+    pi.wait("notice of the Wi-Fi", "the Wi-Fi network is gone", 60, gone)
+    says("The Wi-Fi network is not there", 60)
+    pi.message("gone", "The Wi-Fi network is not there", "the network is switched off while the picture is shown")
+    pi.back("it is switched on again", lambda: pi.run("wifi", "up=on"), 90)
+
+    pi.again("wifi = cat lab", "wifi_password = cold paws")
+    pi.run("power", "on")
+    says("The Wi-Fi network refuses this Pi")
+    time.sleep(2)
+    pi.message("wrong-password", "The usual reason is a wrong password")
+    state = pi.run("wifi", "state")
+    pi.say(not re.match("joined|online", state), f"a wrong password: the network says \"{state}\"")
+    pi.back("the network gets that password", lambda: pi.run("wifi", "passphrase=cold paws"), 120)
+    pi.say(not re.search("cold paws|warm paws", pi.log()), "the password is not in the log")
+
+    pi.again("wifi_password = warm paws")
+    pi.run("power", "on", "passphrase=")
+    says("This Wi-Fi network has no WPA2")
+    time.sleep(6)
+    pi.message("open", "This Wi-Fi network has no WPA2", "a network of this name without a password")
+    state = pi.run("wifi", "state")
+    pi.say("address 10." not in pi.log() and not re.match("joined|online", state), f"it never joins an open network; the network says \"{state}\"")
+
+    pi.again()
+    pi.run("power", "on", "hidden=on")
+    pi.wait("picture", "PICTURE on the screen", 40)
+    good, pixels = pi.same()
+    pi.say(good, f"a network that hides its name: picture after {pi.pictures()[0]} s; {pixels}")
+
+    pi.again("wifi_country = UK")
+    pi.run("power", "on")
+    says("The settings file has a mistake")
+    time.sleep(1)
+    pi.message("country", "there are no radio rules for wifi_country = UK. Great Britain is GB", "a country that is none")
+
+    pi.again("wifi_country = th")
+    pi.run("power", "on", "rekey=4")
+    pi.wait("picture", "PICTURE on the screen", 40)
+    time.sleep(25)
+    pi.run("server", "picture", 333)
+    (good, pixels), keys = pi.same(), pi.typed("Hello pi-7")
+    pi.say(good and keys == HELLO and len(pi.pictures()) == 1, f"the network changes its keys every 4 s, for 25 s: {len(pi.pictures())} picture, then the server's "
+           f"picture changes: {pixels}; typed, the server got: {' '.join(keys)}")
+
+    pi.run("power", "off")
+    pi.run("power", "on", "noise=20")
+    pi.wait("picture", "PICTURE on the screen", 90)
+    pi.run("server", "picture", 444)
+    good, pixels = pi.same()
+    pi.say(good, f"20 of 1000 transfers to the chip are damaged: picture after {pi.pictures()[-1]} s; {pixels}")
+
+    pi.again("wifi_password = " + subprocess.run([sys.executable, "-I", "-c", "import hashlib; print(hashlib.pbkdf2_hmac('sha1', b'warm paws', b'cat lab', 4096, 32).hex())"],
+                                                text=True, capture_output=True).stdout.strip())
+    pi.power_on("the key itself in vnc.txt, 64 digits, instead of the password")
+
+    pi.again("wifi_password = warm paws")
+    pi.exec("mdel -i /pi/card.img@@4M ::firmware/brcmfmac43455-sdio.clm_blob")
+    pi.run("power", "on")
+    says("The files for the Wi-Fi are missing")
+    time.sleep(1)
+    pi.message("no-files", 'The folder "firmware" on the SD card cannot be read')
+    pi.proof("wifi").write_text(pi.log())
 
 
-def part(name):
-    todo, port = PARTS[name]
-    pi = Pi(name, port)
+def port(pi):                                                  # the one USB port of the A+
+    keyboard, mouse, gone = r"input: .*\(keyboard\)", r"input: .*\(mouse\)", "Keyboard is gone"
+    add = lambda kind, name, at, **more: pi.qemu(("device_add", {"driver": kind, "id": name, "bus": "usb-bus.0", "port": at, **more}))
+    take = lambda name: pi.qemu(("device_del", {"id": name}))
+    pi.run("new")
+    pi.power_on("a hub with keyboard and tablet in the one USB port")
+    keys = pi.typed("Hello pi-7")
+    pi.say(keys == HELLO, f"typed \"Hello pi-7\" on the Pi, the server got: {' '.join(keys)}")
+    where = lambda: pi.exec("/usr/bin/python3 -I -c 'import tkinter; print(*tkinter.Tk().winfo_pointerxy())'").strip()
+    def clicks(*does):
+        return re.findall(r"\(RawButtonPress\)\n(?:(?!EVENT).*\n)*? *detail: (\d+)", pi.events(lambda: [pi.run(*d) for d in does]))
+    buttons, at = clicks(("point", 200, 300), ("click", "left"), ("click", "right"), ("click", "up"), ("point", 1279, 719)), where()
+    pi.say(buttons == ["1", "3", "4"] and at == "1279 719", f"tablet: left, right, wheel up, then the last corner: the server got the buttons {' '.join(buttons)}, its pointer is at {at}")
+
+    def pull():
+        pi.run("hold", "x")
+        time.sleep(0.3)
+        pi.run("unplug", "keyboard")
+        time.sleep(1.5)
+    events = pi.events(pull)
+    pressed, released = pi.names(events, "RawKeyPress"), pi.names(events, "RawKeyRelease")
+    pi.say(pressed[:1] == ["x"] and released == ["x"], f"keyboard pulled out while X is down: the server got {' '.join(pressed)} down, {' '.join(released)} up")
+    before = pi.count(keyboard)
+    pi.run("plug", "keyboard")
+    pi.wait("keyboard", keyboard, 15, before)
+    pi.run("unplug", "tablet")
+    pi.run("plug", "mouse")
+    pi.wait("mouse", mouse, 15)
+    buttons, at = clicks(("move", -300, -100), ("click", "left"), ("click", "down")), where()
+    pi.say(buttons == ["1", "5"] and at == "979 619", f"mouse in the tablet's place, 300 to the left and 100 up, left and wheel down: the pointer is at {at}, buttons {' '.join(buttons)}")
+
+    lost = pi.count(gone)
+    take("socket")
+    pi.wait("end of the keyboard", gone, 15, lost)
+    before = pi.count(keyboard)
+    add("usb-kbd", "keyboard", "1")
+    pi.wait("keyboard in the port", keyboard, 15, before)
+    keys = pi.typed("alone")
+    pi.say(keys == list("alone"), f"the hub is pulled out with all that is in it, and a keyboard goes into the port itself: it types {' '.join(keys)}")
+    for _ in range(10):
+        lost, before = pi.count(gone), pi.count(keyboard)
+        take("keyboard")
+        pi.wait("end of the keyboard", gone, 15, lost)
+        add("usb-kbd", "keyboard", "1")
+        pi.wait("keyboard in the port", keyboard, 15, before)
+    early = pi.used()
+    for _ in range(20):
+        lost, before = pi.count(gone), pi.count(keyboard)
+        take("keyboard")
+        pi.wait("end of the keyboard", gone, 15, lost)
+        add("usb-kbd", "keyboard", "1")
+        pi.wait("keyboard in the port", keyboard, 15, before)
+    late, keys = pi.used(), pi.typed("back")
+    pi.say(late - early < 16 and keys == list("back"), f"pulled out and put back 20 times: {early} KB of memory before, {late} KB after; then it types {' '.join(keys)}")
+
+    before = pi.count(keyboard)
+    pi.qemu(("device_del", {"id": "keyboard"}), ("device_add", {"driver": "usb-kbd", "id": "keyboard", "bus": "usb-bus.0", "port": "1"}))
+    pi.wait("keyboard after a quick swap", keyboard, 15, before)
+    pi.say(pi.typed("quick") == list("quick"), "another keyboard faster than anybody can: it types")
+    take("keyboard")
+    here = pi.count(keyboard)
+    pi.qemu(("device_add", {"driver": "usb-hub", "id": "socket", "bus": "usb-bus.0", "port": "1"}), .7, ("device_del", {"id": "socket"}), .3,
+            ("device_add", {"driver": "usb-hub", "id": "socket", "bus": "usb-bus.0", "port": "1"}),
+            ("device_add", {"driver": "usb-hub", "id": "inner", "bus": "usb-bus.0", "port": "1.4"}),
+            ("device_add", {"driver": "usb-kbd", "id": "keyboard", "bus": "usb-bus.0", "port": "1.4.1"}))
+    pi.wait("keyboard in the second hub", keyboard, 20, here)
+    keys, starts = pi.typed("inner"), pi.count("rpi-vnc-baremetal on a")
+    good, pixels = pi.same()
+    pi.say(keys == list("inner") and starts == 1 and len(pi.pictures()) == 1 and good,
+           f"a hub is pulled out while it starts, then a hub in a hub with a keyboard: it types {' '.join(keys)}; the program started {starts} time, one connection; {pixels}")
+    pi.proof("port").write_text(pi.log())
+
+
+# About equally long, one row after the other when there is no room for all of them
+PI4 = [["server", "mistake"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets", "late"]]
+PI3A = [["server", "mistake"], ["login", "hang"], ["port", "names"], ["hostile"], ["sizes"], ["again"], ["wifi"]]
+BOARDS = [["start"], *PI4], [["a+start"], *([f"a+{n}" for n in row] for row in PI3A)]
+PARTS = [n for board in BOARDS for row in board for n in row]
+PORT = int(os.environ.get("RPI_VNC_VIEW", 6200))
+free = threading.Semaphore(int(os.environ.get("RPI_VNC_ROWS", 7)))
+
+
+def part(name, row):
+    todo, pi = globals()[name.removeprefix("a+")], Pi(name, PORT + 3 * row)        # a Pi has its web page there, and plain VNC two further
     (PROOF / f"FAILED-{name}.log").unlink(missing_ok=True)
     try:
         pi.run("rm")
@@ -687,22 +856,28 @@ def main(names):
     PROOF.mkdir(exist_ok=True)
     began = time.time()
     image = (RUNS.parent / "out/rpi-vnc-baremetal.txt").read_text()
-    if "start" in names:
-        part("start")                                          # alone, so that the times mean something
-    threads = [threading.Thread(target=lambda row=row: [part(n) for n in row if n in names]) for row in SIDE_BY_SIDE]
-    for t in threads: t.start()
-    for t in threads: t.join()
+    def side(at, row):
+        with free:
+            for n in row:
+                if n in names: part(n, at)
+    for start_, *rows in BOARDS:
+        side(0, start_)                                        # alone, so that the times mean something
+        threads = [threading.Thread(target=side, args=r) for r in enumerate(rows)]
+        for t in threads: t.start()
+        for t in threads: t.join()
     lines = [l for n in PARTS for l in results.get(n, [])]
     if image != (RUNS.parent / "out/rpi-vnc-baremetal.txt").read_text():
         lines.append("FAILED image    there is another image now than at the start")
     good = all(results.get(n) for n in names) and all(l.startswith("ok") for l in lines)
-    if names == list(PARTS):
+    if names == PARTS:
         (PROOF / "results.txt").write_text(f"{time.strftime('%Y-%m-%d %H:%M %z')}, {time.time() - began:.0f} s\n{image}\n" + "\n".join(lines) + "\n")
     print(f"{sum(l.startswith('ok') for l in lines)} of {len(lines)} ok, {time.time() - began:.0f} s")
     return 0 if good else 1
 
 
-names_ = sys.argv[1:] or list(PARTS)
+names_ = sys.argv[1:] or PARTS
+if names_[0] == "pi3a":
+    names_ = [f"a+{n}" for n in names_[1:]] or [n for n in PARTS if n.startswith("a+")]
 if any(n not in PARTS for n in names_):
     sys.exit(__doc__)
 sys.exit(main(names_))

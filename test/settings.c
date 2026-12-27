@@ -7,6 +7,12 @@
 
 static int failed;
 
+#ifdef WIFI
+#define WIFI_SAID "wifi=cafe/12345678/TH "
+#else
+#define WIFI_SAID "wifi "
+#endif
+
 static void check(const char *what, const char *got, const char *wanted)
 {
     bool same = !strcmp(got, wanted);
@@ -58,7 +64,11 @@ static const char *describe(const struct settings *s)          // only what is n
     if (strcmp(dotted(s->dns), "0.0.0.0")) SAY("dns=%s ", dotted(s->dns));
     if (s->width || s->height) SAY("resolution=%dx%d ", s->width, s->height);
     if (strcmp(s->keyboard, "us")) SAY("keyboard=%s ", s->keyboard);
+#ifdef WIFI
+    if (*s->wifi || *s->wifi_password || *s->wifi_country) SAY("wifi=%s/%s/%s ", s->wifi, s->wifi_password, s->wifi_country);
+#else
     if (s->wifi) SAY("wifi ");
+#endif
     if (s->start) SAY("start ");
     if (s->idle_dns) SAY("idle_dns ");
     if (*s->error) SAY("ERROR %s", s->error);
@@ -134,7 +144,7 @@ static void files(void)
         "wifi_password = 12345678\nwifi_country = TH\naddress = 192.0.2.10/24\ngateway = 192.0.2.1\ndns = 198.51.100.53\n"
         "resolution = 1280x720\nkeyboard = us,th\nstats = yes\nstart = /usr/bin/x\n",
         "server=192.0.2.20 port=5901 view_only stats user=anna password=secret address=192.0.2.10/255.255.255.0 "
-        "gateway=192.0.2.1 dns=198.51.100.53 resolution=1280x720 keyboard=us,th wifi start ");
+        "gateway=192.0.2.1 dns=198.51.100.53 resolution=1280x720 keyboard=us,th " WIFI_SAID "start ");
     settings_read(&s, NULL, 0);
     check("no file", describe(&s), "ERROR There is no vnc.txt on the SD card");
     TRY("an empty file", "", "");
@@ -324,6 +334,40 @@ static void addresses(void)
     TRY("one cable straight to the other computer", "address = 169.254.10.10/16\n", "address=169.254.10.10/255.255.0.0 ");
 }
 
+#ifdef WIFI
+static void with_wifi(void)
+{
+    static const char hex[] = "0123456789abcdefABCDEF0123456789abcdefABCDEF0123456789abcdefABCD";
+    char file[300], want[300];
+    TRY("Wi-Fi", "wifi = Cafe \"home\"\nwifi_password = a b=c#d1\nwifi_country = th\n", "wifi=Cafe \"home\"/a b=c#d1/TH ");
+    TRY("a name in Thai", "wifi = \u0e1a\u0e49\u0e32\u0e19\nwifi_password = 12345678\nwifi_country = DE\n", "wifi=\u0e1a\u0e49\u0e32\u0e19/12345678/DE ");
+    TRY("Wi-Fi without its password: the radio stays off", "wifi = cafe\nwifi_country = TH\n",
+        "wifi=//TH ERROR vnc.txt: wifi needs wifi_password too: this version joins only networks that have a password");
+    TRY("Wi-Fi without its country", "wifi = cafe\nwifi_password = 12345678\n",
+        "wifi=/12345678/ ERROR vnc.txt: wifi needs wifi_country too, like TH: each country has its own radio rules");
+    TRY("7 characters", "wifi_password = 1234567\n", "ERROR vnc.txt, line 1: a Wi-Fi password has 8 to 63 characters");
+    snprintf(file, sizeof file, "wifi = a\nwifi_country = US\nwifi_password = %.63s\n", hex);
+    snprintf(want, sizeof want, "wifi=a/%.63s/US ", hex);
+    try_bytes("63 characters", file, strlen(file), want);
+    snprintf(file, sizeof file, "wifi = a\nwifi_country = US\nwifi_password = %s\n", hex);
+    snprintf(want, sizeof want, "wifi=a/%s/US ", hex);
+    try_bytes("the key itself, 64 digits", file, strlen(file), want);
+    snprintf(file, sizeof file, "wifi_password = %.63sg\n", hex);
+    try_bytes("64 characters, but no key", file, strlen(file), "ERROR vnc.txt, line 1: a Wi-Fi password has 8 to 63 characters");
+    snprintf(file, sizeof file, "wifi_password = %s0\n", hex);
+    try_bytes("65 characters", file, strlen(file), "ERROR vnc.txt, line 1: a Wi-Fi password has 8 to 63 characters");
+    for (const char *const *c = (const char *const[]){ "49", "T", "THA", "T1", "Thailand", "[H", "\u0e44\u0e17", NULL }; *c; c++) {
+        snprintf(file, sizeof file, "wifi_country = %s\n", *c);
+        try_bytes("a country that is none", file, strlen(file), "ERROR vnc.txt, line 1: wifi_country is two letters, like TH or DE");
+    }
+    snprintf(file, sizeof file, "wifi = %.32s\nwifi_password = 12345678\nwifi_country = TH\n", hex);
+    snprintf(want, sizeof want, "wifi=%.32s/12345678/TH ", hex);
+    try_bytes("a name of 32 bytes, the longest", file, strlen(file), want);
+    snprintf(file, sizeof file, "wifi = %.33s\nwifi_password = 12345678\nwifi_country = TH\n", hex);
+    try_bytes("a name of 33 bytes", file, strlen(file), "wifi=/12345678/TH ERROR vnc.txt, line 1: wifi is too long");
+    TRY("Wi-Fi left empty", "wifi =\nwifi_password =\nwifi_country =\n", "");
+}
+#else
 static void no_wifi(void)                                      // settings that only the other version has: noticed, not checked
 {
     TRY("Wi-Fi", "wifi = Cafe \"home\"\nwifi_password = a b=c#d1\nwifi_country = th\n", "wifi ");
@@ -332,6 +376,7 @@ static void no_wifi(void)                                      // settings that 
     TRY("start", "start = /usr/bin/something --else\n", "start ");
     TRY("start and Wi-Fi left empty", "start =\nwifi =\n", "");
 }
+#endif
 
 int main(int argc, char **argv)
 {
@@ -342,6 +387,10 @@ int main(int argc, char **argv)
     lengths();
     servers();
     addresses();
+#ifdef WIFI
+    with_wifi();
+#else
     no_wifi();
+#endif
     return failed;
 }

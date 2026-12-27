@@ -33,7 +33,13 @@ struct settings {
     uint8_t address[4], mask[4], gateway[4], dns[4];       // gateway and dns: 0.0.0.0 when they are not given
     int width, height;              // of the monitor; 0: its own choice
     char keyboard[64];              // "us", or two of them like "us,th"
+#ifdef WIFI                         // the program for a Pi without a network port. Its other core files are the same
+    char wifi[33], wifi_password[65], wifi_country[3];     // empty wifi: nobody has filled it in. The password: 8 to 63 characters, or the
+                                    // key itself as 64 hexadecimal digits. The country: two capital letters
+    bool start;                     // was filled in, but this version does not have it: the waiting screen and the log say so
+#else
     bool wifi, start;               // were filled in, but this version has neither: the waiting screen and the log say so
+#endif
     bool idle_dns;                  // dns was filled in, but with DHCP the network names its own: they say that, too
     char error[200];                // the first thing in the file that makes no sense, in words for the screen; empty: all is well
 };
@@ -120,8 +126,13 @@ bool paint_picture(struct canvas *c, const uint8_t *file, size_t n);            
 
 // ---- waiting.c: the words while there is no picture
 
+enum wifi { WIFI_STARTS, WIFI_NO_FILES, WIFI_NO_CHIP, WIFI_LOOKS, WIFI_NOT_THERE, WIFI_NOT_WPA2, WIFI_JOINS, WIFI_REFUSED, WIFI_JOINED };
 struct situation {
+#ifdef WIFI
+    enum wifi wifi;
+#else
     bool port, cable;               // the network port works; there is something at the other end of its cable
+#endif
     char address[16];               // of this Pi, or empty
     char server[160];               // whom we show, or try to; empty: still looking for one
     char reason[200];               // why there is no picture; empty: nothing went wrong yet
@@ -133,7 +144,7 @@ enum trouble { NO_TROUBLE, AGAIN, STUCK };                 // it did not work, b
 struct waiting {
     const char *title, *lines[WAITING_LINES];              // "": a gap. They may point into the settings and the situation
     int count;
-    int step;                       // of the four to a picture, which one goes on: 0 cable, 1 address, 2 server, 3 picture
+    int step;                       // of the four to a picture, which one goes on: 0 cable or Wi-Fi, 1 address, 2 server, 3 picture
     enum trouble trouble;
 };
 // said: the same words in one line for the log, without this Pi's address and the time

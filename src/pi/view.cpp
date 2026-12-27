@@ -96,7 +96,11 @@ static const struct canvas *wall(int step, bool trouble)       // a picture for 
 {
     static const struct { const uint8_t *at, *end; } art[] = { { art_cable, art_look }, { art_look, art_connect }, { art_connect, art_end } };
     static struct canvas ready[3];
+#ifdef WIFI
+    const int i = step == 3 ? 2 : 1;                           // the first one shows a network cable
+#else
     const int i = step == 3 ? 2 : step == 0 && trouble ? 0 : 1;
+#endif
     struct canvas *c = &ready[i];
     static uint32_t *room;                                     // for all of them at once: then the memory in use does not grow later
     const size_t pixels = (size_t)screen.w * screen.h;
@@ -120,8 +124,12 @@ static void waiting(void)
 {
     static struct situation s;
     char said[sizeof told];
+#ifdef WIFI
+    s = { network.wifi, "", "", "", vnc.ready, (unsigned)((ms() - since) / 1000) };
+#else
     bool cable = network.cable || ms() - began < 5000;         // the port needs some seconds to see that there is one
     s = { network.port, cable, "", "", "", vnc.ready, (unsigned)((ms() - since) / 1000) };
+#endif
     text(s.address, sizeof s.address, "%s", network.address);
     text(s.server, sizeof s.server, "%s", server);
     text(s.reason, sizeof s.reason, "%s", reason);
@@ -283,11 +291,20 @@ static void stay_connected(void)                               // until it is ov
 
 static void look(void)                                         // at the network port, and says what has changed
 {
+#ifdef WIFI
+    static const char *const words[] = { "starts", "has no files on the card", "does not start", "looks for it", "is not there", "has no WPA2",
+                                         "joins", "refuses us", "joined" };
+    static struct network old = { WIFI_STARTS, false, "?" };
+    network = net_state();
+    if (*conf.wifi && (network.wifi != old.wifi || strcmp(network.address, old.address)))
+        say("network: Wi-Fi \"%s\": %s, address %s", conf.wifi, words[network.wifi], *network.address ? network.address : "none");
+#else
     static struct network old = { false, false, "?" };
     network = net_state();
     if (network.cable != old.cable || strcmp(network.address, old.address))
         say("network: %s, cable %s, address %s", network.port ? "Ethernet" : "no Ethernet port", network.cable ? "in" : "out",
             *network.address ? network.address : "none");
+#endif
     old = network;
 }
 
@@ -337,6 +354,12 @@ static void turn_stats(void *)
 
 // ---- the main loop
 
+#ifdef WIFI
+#define GONE "the Wi-Fi network is gone"
+#else
+#define GONE "the network cable is out"
+#endif
+
 static void every_second(void)
 {
     static int offline;
@@ -345,7 +368,7 @@ static void every_second(void)
     CCPUThrottle::Get()->SetOnTemperature();
     look();
     offline = network.cable && !strcmp(network.address, own) ? 0 : offline + 1;
-    if (vnc.ready && offline >= 3) stop = network.cable ? "the address of this Pi has changed" : "the network cable is out";
+    if (vnc.ready && offline >= 3) stop = network.cable ? "the address of this Pi has changed" : GONE;
     if (stats) measure();
     if (!drawn) waiting();
     else if (stats) screen_show(panel());
@@ -353,6 +376,10 @@ static void every_second(void)
 
 static boolean rests(CTask *, const char *name, TTaskState state, TTaskFlags flags, void *)
 {
+#ifdef WIFI                                                    // these ask again and again, too. What they wait for comes with an interrupt
+    static const char *const these[] = { "wifi", "wifireader", "wifitimer", "wpa_supplicant" };
+    for (const char *one : these) if (!strcmp(name, one)) return TRUE;
+#endif
     return state != TaskStateReady || flags == TaskFlagRunning || !strcmp(name, "net");    // that one always looks for more
 }
 
@@ -368,6 +395,13 @@ void view(const struct settings *s)
         say("%s", conf.error);
         keys_init(&keys, "us");
     }
+#ifdef WIFI
+    if (*conf.wifi && !*conf.error && !wifi_country(conf.wifi_country)) {
+        text(conf.error, sizeof conf.error, "vnc.txt: there are no radio rules for wifi_country = %s. Great Britain is GB", conf.wifi_country);
+        say("%s", conf.error);
+        *conf.wifi = 0;
+    }
+#endif
     picture = (uint32_t *)CMemorySystem::HeapAllocate((size_t)LARGEST * sizeof *picture, HEAP_ANY);
     while (!picture || !screen_open(s->width, s->height)) {
         say("monitor: there is no memory for the picture");

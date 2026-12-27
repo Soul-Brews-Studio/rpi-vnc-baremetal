@@ -16,14 +16,19 @@ core() {        # NAME COMPILER...
 }
 core gcc gcc $warnings -O2 -fsanitize=address,undefined -Werror=frame-larger-than=2048
 core clang clang $warnings -O1 -fsanitize=fuzzer-no-link,address,undefined
+# And as it is on a Pi without a network port. What differs is tested once more, with "-wifi" behind its name
+core gcc-wifi gcc $warnings -DWIFI -O2 -fsanitize=address,undefined -Werror=frame-larger-than=2048
+core clang-wifi clang $warnings -DWIFI -O1 -fsanitize=fuzzer-no-link,address,undefined
+of() { case "$1" in *-wifi) wifi=-wifi define=-DWIFI ;; *) wifi='' define='' ;; esac; file=${1%-wifi}; }
 
 tests() { find /lab/test -name '*.c' -printf '%f\n' | sed 's/\.c$//' | grep "$@" | sort; }
-run_test() { gcc $warnings -O2 -fsanitize=address,undefined -o "$1" "/lab/test/$1.c" gcc.a -lz -lxkbcommon && "./$1"; }
+run_test() { of "$1"; gcc $warnings $define -O2 -fsanitize=address,undefined -o "$1" "/lab/test/$file.c" "gcc$wifi.a" -lz -lxkbcommon && "./$1"; }
 run_fuzzer() {
+  of "$1"
   mkdir "$1.seeds"
   # Some tests can write down what they try: the fuzzer goes on from there
-  ! grep -q argc "/lab/test/${1#fuzz-}.c" || "./${1#fuzz-}" "$1.seeds" > /dev/null
-  clang $warnings -O1 -fsanitize=fuzzer,address,undefined -o "$1" "/lab/test/$1.c" clang.a -lz &&
+  ! grep -q argc "/lab/test/${file#fuzz-}.c" || "./${1#fuzz-}" "$1.seeds" > /dev/null
+  clang $warnings $define -O1 -fsanitize=fuzzer,address,undefined -o "$1" "/lab/test/$file.c" "clang$wifi.a" -lz &&
     "./$1" -max_total_time="$seconds" -timeout=5 -max_len=4000 "$1.seeds"
 }
 
@@ -43,8 +48,8 @@ all() {         # FUNCTION NAME...: at the same time
   done
 }
 # shellcheck disable=SC2046
-all run_test $(tests -v '^fuzz-')
+all run_test $(tests -v '^fuzz-') settings-wifi waiting-wifi desk-wifi
 # shellcheck disable=SC2046
-[ "$seconds" = 0 ] || all run_fuzzer $(tests '^fuzz-')
+[ "$seconds" = 0 ] || all run_fuzzer $(tests '^fuzz-') fuzz-settings-wifi
 [ "$failed" = 0 ] && echo "all passed" || echo "some failed"
 exit "$failed"

@@ -74,6 +74,23 @@ static int words(struct canvas *c, int x, int y, int room, int size, int high, i
     return y;
 }
 
+#ifdef WIFI
+// Where the other program has a plug: four bars, how loud a network is
+static void sign(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
+{
+    if (icon != ICON_PLUG) return paint_icon(c, icon, x, y, size, color, alpha);
+    const int w = size * 3 / 16 < 1 ? 1 : size * 3 / 16, step = (size - w) / 3;
+    for (int i = 0; i < 4; i++) {
+        const int h = size * (i + 1) * 7 / 32 < 1 ? 1 : size * (i + 1) * 7 / 32;
+        paint_box(c, (struct rect){ x + i * step, y + size - h - size / 16, w, h }, w / 2, color, color, alpha);
+    }
+}
+#define NETWORK "Wi-Fi"
+#else
+#define sign paint_icon
+#define NETWORK "Cable"
+#endif
+
 static void bar(struct canvas *c, const struct desk *d)
 {
     const struct size s = size_of(c);
@@ -89,7 +106,7 @@ static void bar(struct canvas *c, const struct desk *d)
     right -= S(22) + paint_width(address, strlen(address), size, false);
     if (right - S(24) < x + S(10)) return;
     paint_text(c, right, y, size, false, INK, address);
-    paint_icon(c, ICON_PLUG, right - S(22), S(7), S(16), INK, 256);
+    sign(c, ICON_PLUG, right - S(22), S(7), S(16), INK, 256);
 }
 
 static struct rect window_place(const struct canvas *c, const struct desk *d)          // h 0: there is no room for it
@@ -143,7 +160,7 @@ static void window(struct canvas *c, const struct desk *d)
 }
 
 static const struct { enum icon icon; const char *name; uint32_t top, bottom; } tiles[] = {
-    { ICON_PLUG, "Cable", 0xffb057, 0xf0761f }, { ICON_PIN, "Address", 0x6cc3ff, 0x2378e6 },
+    { ICON_PLUG, NETWORK, 0xffb057, 0xf0761f }, { ICON_PIN, "Address", 0x6cc3ff, 0x2378e6 },
     { ICON_FIND, "Server", 0xc79bff, 0x7d49dd }, { ICON_SCREEN, "Picture", 0x62dd8c, 0x1da75a },
 };
 enum { TILES = 4 };
@@ -162,7 +179,7 @@ static void tile(struct canvas *c, const struct desk *d, int i, int hop)
     const bool done = i < d->words.step, now = i == d->words.step, lit = done || now, bad = now && d->words.trouble;
     paint_shadow(c, (struct rect){ b.x, b.y + S(3), b.w, b.h }, S(14), S(8), lit ? 70 : 30);
     paint_box(c, b, S(14), lit ? tiles[i].top : 0xe4e4e8, lit ? tiles[i].bottom : 0xc6c6cd, 256);
-    paint_icon(c, tiles[i].icon, b.x + S(12), b.y + S(12), S(34), 0xffffff, lit ? 256 : 210);
+    sign(c, tiles[i].icon, b.x + S(12), b.y + S(12), S(34), 0xffffff, lit ? 256 : 210);
     middle(c, b.x - S(9), b.w + 2 * S(9), r.y + S(85), S(12), true, lit ? INK : SOFT, tiles[i].name);
     if (!done && !bad) return;
     const struct rect badge = { b.x + b.w - S(14), b.y - S(5), S(20), S(20) };

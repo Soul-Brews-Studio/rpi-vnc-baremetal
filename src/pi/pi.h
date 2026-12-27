@@ -28,7 +28,12 @@ void screen_show(struct rect r);               // and then copy this part of it 
 
 // ---- net.cpp: this Pi on the network, names, and the one connection to the VNC server
 
+#ifdef WIFI
+struct network { enum wifi wifi; bool cable; char address[16]; };           // cable: it has joined the Wi-Fi network
+bool net_use(int type);                                                    // this network device is there now, the kind that Circle calls so
+#else
 struct network { bool port, cable; char address[16]; };
+#endif
 void net_start(const struct settings *s);
 struct network net_state(void);
 int net_servers(const char *name, struct found *list, int max);            // VNC servers that announce themselves; takes 1.2 s. The one
@@ -41,6 +46,15 @@ const char *net_write(const void *from, size_t n);                         // NU
 void net_close(void);
 uint64_t net_bytes(void);                      // that net_read has seen since the start
 void net_sleep(void);                          // nobody has anything to do: until the next interrupt
+
+// ---- wifi.cpp: only for a Pi without a network port
+
+#ifdef WIFI
+size_t wifi_card(char *to, size_t size, bool *found);                      // vnc.txt
+void wifi_start(const struct settings *s);     // calls net_use(), when the chip works
+enum wifi wifi_state(void);
+bool wifi_country(const char *two_letters);    // its radio rules are known
+#endif
 
 // ---- usb.cpp: keyboards, mice, tablets, touch screens
 

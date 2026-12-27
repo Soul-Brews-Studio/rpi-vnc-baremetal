@@ -17,6 +17,12 @@ RUN cd /src && tar xf qemu-11.2.0.tar.xz && patch -d qemu-11.2.0 -p1 < qemu.patc
  && nice -n 15 make -j"$(($(nproc) * 5 / 8))" && DESTDIR=/out make install \
  && rm -rf /out/usr/local/share/qemu/firmware /out/usr/local/share/qemu/edk2-*
 
+# The Wi-Fi chip of the Raspberry Pi 3 Model A+, with an access point: see qemu/pi3.patch. Only what this changes is compiled again.
+FROM qemu AS board
+COPY qemu /src/board
+RUN cd /src && cp -r board/hw board/include qemu-11.2.0/ && patch -d qemu-11.2.0 -p1 < board/pi3.patch && cd build \
+ && nice -n 15 make -j"$(($(nproc) < 6 ? $(nproc) : 6))" qemu-system-aarch64 && strip -o /out/usr/local/bin/qemu-system-aarch64 qemu-system-aarch64
+
 # Arm's own compiler for programs without an operating system, the one Circle is made with
 FROM debian AS arm
 RUN apt-get update && apt-get install -y --no-install-recommends xz-utils
@@ -25,7 +31,7 @@ ADD --checksum=sha256:66f7ce7c1bf662f589a4caf440812375f3cd8000a033ccf0971127a072
 RUN mkdir /opt/arm && tar xf /src/arm-gnu-toolchain-*.tar.xz -C /opt/arm --strip-components=1 \
  && rm -rf /opt/arm/share /opt/arm/bin/*gdb* /opt/arm/bin/*gfortran* /opt/arm/aarch64-none-elf/lib/ilp32 /opt/arm/lib/gcc/aarch64-none-elf/*/ilp32
 
-# What the Raspberry Pi 4 itself needs on the card besides our kernel: its firmware, as published by Raspberry Pi. See LICENCES.md.
+# What a Raspberry Pi itself needs on the card besides our kernel: its firmware (start4.elf for the Pi 4, bootcode.bin and start.elf for the 3 A+), as published by Raspberry Pi. See LICENCES.md.
 FROM scratch AS firmware
 ADD --chmod=644 --checksum=sha256:61d198caf99fdf3b82467dc7b5319a6bae1a99fe22c94fdafaa86711490a0c23 \
     https://raw.githubusercontent.com/raspberrypi/firmware/0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68/boot/start4.elf /
@@ -37,6 +43,21 @@ ADD --chmod=644 --checksum=sha256:c7283ff51f863d93a275c66e3b4cb08021a5dd4d8c1e7a
     https://raw.githubusercontent.com/raspberrypi/firmware/0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68/boot/LICENCE.broadcom /
 ADD --chmod=644 --checksum=sha256:af8067302947c01fd9eee72befa54c7e3ef8a48fecde7fd71277f2290b2bf0f7 \
     https://raw.githubusercontent.com/raspberrypi/firmware/0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68/boot/COPYING.linux /
+ADD --chmod=644 --checksum=sha256:4948532b1c5b60935388301715154ad8d3ed394727568d830ea883468a3f5ef9 \
+    https://raw.githubusercontent.com/raspberrypi/firmware/0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68/boot/bootcode.bin /
+ADD --chmod=644 --checksum=sha256:14d54df30f437e2120dd99f81ae0427ad033a7ed258e20b366a5ffcff5633e35 \
+    https://raw.githubusercontent.com/raspberrypi/firmware/0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68/boot/start.elf /
+ADD --chmod=644 --checksum=sha256:bf23063135feaba121b2a8340cc1d25425d921551c8cb3446efd21f3aa50f396 \
+    https://raw.githubusercontent.com/raspberrypi/firmware/0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68/boot/fixup.dat /
+
+# And the Wi-Fi chip of the Pi 3 A+: a program of its own, as Raspberry Pi OS has it
+FROM scratch AS wifi
+ADD --chmod=644 --checksum=sha256:3075cb0bdc4b28ed4f08e01b1a216d0ebc70f4022d9d3272a4a43b3c90456e60 \
+    https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/c9d3ae6584ab79d19a4f94ccf701e888f9f87a53/debian/config/brcm80211/cypress/cyfmac43455-sdio-minimal.bin /brcmfmac43455-sdio.bin
+ADD --chmod=644 --checksum=sha256:ca709be81a78bdb6932936374f39943acbd7af07fae6151011127599a3ce9e3d \
+    https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/c9d3ae6584ab79d19a4f94ccf701e888f9f87a53/debian/config/brcm80211/brcm/brcmfmac43455-sdio.txt /
+ADD --chmod=644 --checksum=sha256:9823842cae9fb9a5dd1e5fb31f595516ec7deee341354bef30bb3026eee29cc1 \
+    https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/c9d3ae6584ab79d19a4f94ccf701e888f9f87a53/debian/config/brcm80211/cypress/cyfmac43455-sdio.clm_blob /brcmfmac43455-sdio.clm_blob
 
 FROM debian
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -46,9 +67,10 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
       novnc websockify iproute2 procps dnsmasq-base avahi-daemon \
       tigervnc-standalone-server tigervnc-tools openbox python3-tk hsetroot xinput x11-xserver-utils fonts-dejavu-core fonts-tlwg-loma-ttf \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=qemu /out/usr/local /usr/local
+COPY --from=board /out/usr/local /usr/local
 COPY --from=arm /opt/arm /opt/arm
 COPY --from=firmware / /opt/firmware
+COPY --from=wifi / /opt/wifi
 ADD --checksum=sha256:02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584 \
     https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz /tmp/
 RUN tar xf /tmp/zlib-1.4.tar.gz -C /opt && mv /opt/zlib-1.4 /opt/zlib && rm /tmp/zlib-1.4.tar.gz

@@ -2,6 +2,8 @@
 """The image from ./build, in an emulated Raspberry Pi 4 Model B (QEMU), with a test computer whose screen it finds and shows.
 
   run up [WxH]             new SD card, power on; ends when the picture is on the Pi's screen. WxH: the size of its monitor (1280x720)
+  run up pi3a [WxH]        a Raspberry Pi 3 Model A+: Wi-Fi instead of the cable. vnc.txt on the card has the settings of the test network.
+                           "run new pi3a" does it, too
   run new [WxH]            new SD card, but no power yet: time for "set"
   run new --only LOGIN     the same, but nobody except this Tailscale login can open its screen (run view, or run view --window)
   run ps                   what runs
@@ -20,6 +22,7 @@
   run server 4k | broken                      a large screen, sent as a Mac does; broken: hangs up in the middle of every first picture
   run server real HOST [PORT]                 a real computer in its place (its password: run set)
   run cable out | in       pull the network cable, or put it back
+  run wifi up=off | ssid=NAME | passphrase=WORD | hidden=on     the Wi-Fi network of the Pi 3 A+; run wifi state: what the network says
   run unplug | plug keyboard | tablet | mouse       on the USB ports; at the start there are a keyboard and a tablet
   run power off | on       pull the plug; the card keeps what it has
   run set "server = 10.0.2.2" ...   change vnc.txt on the card while the power is off, as a person does
@@ -47,6 +50,8 @@ WEB = pathlib.Path(f"/run/user/{os.getuid()}/rpi-vnc-baremetal") / NAME    # wit
 LINK = RUN.with_name(f"link-{VIEW + 1}")                         # we made a link in the tailnet; stays when tailscale cannot be asked
 ME = f"{os.getuid()}:{os.getgid()}"
 PICTURE = re.compile(r"\[ *([\d.]+)\] PICTURE on the screen")
+BOARD = (RUN / "board").read_text() if (RUN / "board").exists() else "pi4"
+WLAN = "/machine/soc/wlan"
 USB = {"keyboard": ("usb-kbd", "1.1"), "tablet": ("usb-tablet", "1.2"), "mouse": ("usb-mouse", "1.3")}
 
 
@@ -117,14 +122,14 @@ def real():                                             # a real computer is beh
     return inside("pgrep", "-f", "/lab/tools/relay.py", check=False).returncode == 0
 
 
-def power_on():
+def power_on(*air):
     if powered():
         sys.exit("the Pi is on already")
     old = RUN / "serial.log"
     if old.exists():
         old.rename(RUN / "serial.before.log")
     start = time.time()
-    inside("/lab/tools/power-on.sh", (RUN / "monitor").read_text(), detach=True)
+    inside("/lab/tools/power-on.sh", (RUN / "monitor").read_text(), *air, detach=True)
     while not powered():                                # it takes the files off the card first
         if time.time() - start > 20:
             sys.exit(f"QEMU did not start; see {RUN}/qemu.log")
@@ -144,6 +149,7 @@ def new(*how):
         at = how.index("--only")
         only = how[at + 1] if how[at + 1:] else sys.exit(__doc__)
         how = how[:at] + how[at + 2:]
+    board, how = ("pi3a", how[1:]) if how[:1] == ("pi3a",) else ("pi4", how)
     monitor = how[0] if how else "1280x720"
     if len(how) > 1 or not re.fullmatch(r"\d{3,4}x\d{3,4}", monitor):
         sys.exit(__doc__)
@@ -155,6 +161,7 @@ def new(*how):
     RUN.parent.mkdir(parents=True, exist_ok=True)
     RUN.mkdir(mode=0o700)                               # vnc.txt may have a password in it
     (RUN / "monitor").write_text(monitor)
+    (RUN / "board").write_text(board)
     (RUN / "view").write_text(str(VIEW))
     ports = ["-p", f"127.0.0.1:{VIEW}:6080", "-p", f"127.0.0.1:{VIEW + 2}:5901"]
     if only:
@@ -177,6 +184,9 @@ def new(*how):
     else:
         sys.exit("the test network did not start:\n" + sh("docker", "logs", NAME, check=False).stderr)
     shutil.copyfile(IMAGE, RUN / "card.img")
+    if board == "pi3a":
+        os.truncate(RUN / "card.img", 128 << 20)        # QEMU's SD cards are 2^n bytes large
+        settings("wifi = cat lab", "wifi_password = warm paws", "wifi_country = TH")
     server("start")
 
 
@@ -394,7 +404,7 @@ def main(args):
     if what in ("view", "server") and RUN.exists():     # one after the other: a link, and a real computer behind it
         lock = open(RUN / "lock", "w")
         fcntl.flock(lock, fcntl.LOCK_EX)
-    if what == "up" and len(rest) <= 1: sys.exit(up(*rest))
+    if what == "up" and len(rest) <= 2: sys.exit(up(*rest))
     elif what == "new": new(*rest)
     elif what == "ps": ps()
     elif what == "shot": shot(rest[0] if rest else "shown.png")
@@ -404,9 +414,13 @@ def main(args):
     elif what == "server" and rest: server(*rest)
     elif what == "cable" and rest in (["out"], ["in"]): qmp("set_link", name="cable", up=rest == ["in"])
     elif what == "unplug" and rest and rest[0] in USB: qmp("device_del", id=rest[0])
-    elif what == "plug" and rest and rest[0] in USB: qmp("device_add", driver=USB[rest[0]][0], id=rest[0], bus="xhci.0", port=USB[rest[0]][1])
+    elif what == "plug" and rest and rest[0] in USB: qmp("device_add", driver=USB[rest[0]][0], id=rest[0], bus="xhci.0" if BOARD == "pi4" else "usb-bus.0", port=USB[rest[0]][1])
+    elif what == "wifi" and rest == ["state"]: print(*(qmp("qom-get", path=WLAN, property=p) or "-" for p in ("state", "refused", "fault")), sep="; ")
+    elif what == "wifi" and rest:
+        for name, value in (r.split("=", 1) for r in rest):
+            qmp("qom-set", path=WLAN, property=name, value={"on": True, "off": False}.get(value, value))
     elif what == "power" and rest == ["off"]: power_off()
-    elif what == "power" and rest == ["on"]: power_on()
+    elif what == "power" and rest[:1] == ["on"]: power_on(*rest[1:])
     elif what == "set" and rest: settings(*rest)
     elif what == "type" and rest: type_text(" ".join(rest))
     elif what == "press" and rest: press(rest[0].split("-"))

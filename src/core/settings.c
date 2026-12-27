@@ -125,6 +125,27 @@ static void resolution(const struct line *l)
         l->s->width = w, l->s->height = h;
 }
 
+#ifdef WIFI
+static void wifi_password(const struct line *l)
+{
+    const char *p = l->value;
+    const size_t n = strlen(p);
+    size_t hex = 0;
+    while ((p[hex] >= '0' && p[hex] <= '9') || ((p[hex] | 32) >= 'a' && (p[hex] | 32) <= 'f')) hex++;
+    if (n && (n < 8 || n > 64 || (n == 64 && hex < n))) wrong(l->s, l->number, "a Wi-Fi password has 8 to 63 characters");
+    else if (n) memcpy(l->s->wifi_password, p, n + 1);
+}
+
+static void wifi_country(const struct line *l)
+{
+    const char *c = l->value;
+    if (!*c) return;
+    const char a = c[0] & ~32, b = c[1] & ~32;                 // capital letters
+    if (a < 'A' || a > 'Z' || b < 'A' || b > 'Z' || c[2]) wrong(l->s, l->number, "wifi_country is two letters, like TH or DE");
+    else l->s->wifi_country[0] = a, l->s->wifi_country[1] = b;
+}
+#endif
+
 static bool is(const struct line *l, const char *name) { return !strcasecmp(l->name, name); }
 
 static void set(const struct line *l)
@@ -141,9 +162,17 @@ static void set(const struct line *l)
     else if (is(l, "resolution")) resolution(l);
     else if (is(l, "keyboard")) words(l, s->keyboard, sizeof s->keyboard);
     else if (is(l, "stats")) yes_or_no(l, &s->stats);
+#ifdef WIFI
+    else if (is(l, "wifi")) words(l, s->wifi, sizeof s->wifi);
+    else if (is(l, "wifi_password")) wifi_password(l);
+    else if (is(l, "wifi_country")) wifi_country(l);
+    else if (is(l, "start")) s->start |= *l->value != 0;
+    else
+#else
     else if (is(l, "wifi")) s->wifi |= *l->value != 0;
     else if (is(l, "start")) s->start |= *l->value != 0;
     else if (!is(l, "wifi_password") && !is(l, "wifi_country"))
+#endif
         wrong(s, l->number, "there is no setting \"%.40s\"", l->name);
 }
 
@@ -205,6 +234,17 @@ static void finish_gateway(struct settings *s)
     memset(s->gateway, 0, sizeof s->gateway);                  // the network may start in spite of the error, but not with this
 }
 
+#ifdef WIFI
+static void finish_wifi(struct settings *s)
+{
+    if (!*s->wifi) return;
+    if (!*s->wifi_password) wrong(s, 0, "wifi needs wifi_password too: this version joins only networks that have a password");
+    else if (!*s->wifi_country) wrong(s, 0, "wifi needs wifi_country too, like TH: each country has its own radio rules");
+    else return;
+    *s->wifi = 0;                                              // the radio stays off
+}
+#endif
+
 void settings_read(struct settings *s, const char *file, size_t size)
 {
     *s = (struct settings){ .server = "find", .port = 5900, .keyboard = "us" };
@@ -223,5 +263,8 @@ void settings_read(struct settings *s, const char *file, size_t size)
     }
     finish_server(s);
     finish_gateway(s);
+#ifdef WIFI
+    finish_wifi(s);
+#endif
     s->idle_dns = !s->fixed && whole(s->dns);                  // no error: such a card worked before anybody noticed
 }

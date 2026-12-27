@@ -1,10 +1,20 @@
 # Makes kernel8-rpi4.img in the current directory. Called by ../../build, which says where everything is: LAB, CIRCLEHOME, ZLIB
+# With a Circle for the Raspberry Pi 3 it is kernel8-rpi3.img, with Wi-Fi instead of the Ethernet port.
 CORE = auth desk find hid keymaps keys mouse paint rfb scale settings shapes text waiting zrle
 PI = art main net screen usb view
 INFLATE = adler32 inffast inflate inftrees zutil
 
+RASPPI = 4
+-include $(CIRCLEHOME)/Config.mk
+ifeq ($(strip $(RASPPI)), 3)
+TARGET = kernel8-rpi3
+DEFINE += -DWIFI
+PI += wifi
+WLANLIBS = $(addprefix $(CIRCLEHOME)/addon/, wlan/hostap/wpa_supplicant/libwpa_supplicant.a wlan/libwlan.a fatfs/libfatfs.a SDCard/libsdcard.a)
+endif
+
 OBJS = $(addsuffix .o, $(PI) $(CORE) $(INFLATE) $(EXTRA))
-LIBS = $(foreach lib, usb input fs net sched, $(CIRCLEHOME)/lib/$(lib)/lib$(lib).a) $(CIRCLEHOME)/lib/libcircle.a
+LIBS = $(WLANLIBS) $(foreach lib, usb input fs net sched, $(CIRCLEHOME)/lib/$(lib)/lib$(lib).a) $(CIRCLEHOME)/lib/libcircle.a
 
 VPATH = $(LAB)/src/pi:$(LAB)/src/core:$(ZLIB)
 EXTRAINCLUDE = -I $(ZLIB) -DNO_GZIP

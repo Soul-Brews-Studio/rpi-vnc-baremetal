@@ -29,6 +29,10 @@ static void check(const struct settings *s)
     if (dns) MUST(machine(dns));
     MUST(s->idle_dns == (dns && !s->fixed));
     MUST(!*s->error || !strncmp(s->error, "vnc.txt: ", 9) || !strncmp(s->error, "vnc.txt, line ", 14));
+#ifdef WIFI
+    MUST(ENDS(s->wifi) && ENDS(s->wifi_password) && ENDS(s->wifi_country));
+    if (*s->wifi) MUST(strlen(s->wifi_password) >= 8 && strlen(s->wifi_country) == 2);
+#endif
 }
 
 static void same(const struct settings *a, const struct settings *b)
@@ -38,7 +42,12 @@ static void same(const struct settings *a, const struct settings *b)
     MUST(a->port == b->port && a->width == b->width && a->height == b->height && a->fixed == b->fixed);
     MUST(!a->fixed || (whole(a->address) == whole(b->address) && whole(a->mask) == whole(b->mask)));
     MUST(whole(a->gateway) == whole(b->gateway) && whole(a->dns) == whole(b->dns));
-    MUST(a->view_only == b->view_only && a->stats == b->stats && a->wifi == b->wifi && a->start == b->start && a->idle_dns == b->idle_dns);
+    MUST(a->view_only == b->view_only && a->stats == b->stats && a->start == b->start && a->idle_dns == b->idle_dns);
+#ifdef WIFI
+    MUST(!strcmp(a->wifi, b->wifi) && !strcmp(a->wifi_password, b->wifi_password) && !strcmp(a->wifi_country, b->wifi_country));
+#else
+    MUST(a->wifi == b->wifi);
+#endif
 }
 
 static void take(char *to, size_t room, const uint8_t *data, size_t size)
@@ -67,7 +76,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 
     struct situation now = { 0 };
     if (size < 2) return 0;
-    now.port = data[size - 2] & 1, now.cable = data[size - 2] & 2, now.connected = data[size - 2] & 4, now.seconds = size * 7919;
+#ifdef WIFI
+    now.wifi = data[size - 1] / 32 % (WIFI_JOINED + 1);
+#else
+    now.port = data[size - 2] & 1, now.cable = data[size - 2] & 2;
+#endif
+    now.connected = data[size - 2] & 4, now.seconds = size * 7919;
     if (data[size - 2] & 8) *s.error = 0;                      // the other screens, too
     if (data[size - 2] & 16) strcpy(now.address, "192.0.2.10");
     take(now.server, sizeof now.server, data, size);

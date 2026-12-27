@@ -7,9 +7,48 @@ static void add(struct waiting *w, const char *s)
     if (w->count < WAITING_LINES) w->lines[w->count++] = s;
 }
 
+#ifdef WIFI
+static bool no_wifi(struct waiting *w, const struct settings *s, const struct situation *now)
+{
+    static const struct { const char *title, *line, *more; enum trouble trouble; } all[] = {
+        [WIFI_STARTS] = { "Starting the Wi-Fi", "", "", NO_TROUBLE },
+        [WIFI_NO_FILES] = { "The files for the Wi-Fi are missing", "The folder \"firmware\" on the SD card cannot be read",
+                            "Write the image to the card again", STUCK },
+        [WIFI_NO_CHIP] = { "The Wi-Fi does not start", "The Wi-Fi chip of this Pi does not answer",
+                           "Take the power away for some seconds, and start again", STUCK },
+        [WIFI_LOOKS] = { "Looking for the Wi-Fi network", "", "", NO_TROUBLE },
+        [WIFI_NOT_THERE] = { "The Wi-Fi network is not there", "Is it switched on, and near enough? Its name in vnc.txt has to be exact, "
+                             "with capital and small letters", "This version looks at 2.4 GHz only", AGAIN },
+        [WIFI_NOT_WPA2] = { "This Wi-Fi network has no WPA2", "This version joins only networks with a WPA2 password, or with WPA2 and WPA3",
+                            "", AGAIN },
+        [WIFI_JOINS] = { "Joining the Wi-Fi network", "", "", NO_TROUBLE },
+        [WIFI_REFUSED] = { "The Wi-Fi network refuses this Pi", "The usual reason is a wrong password. Put the SD card into a computer, "
+                           "correct wifi_password in vnc.txt, and start again", "", AGAIN },
+    };
+    if (!*s->wifi) {
+        w->trouble = STUCK;
+        w->title = "The Wi-Fi is not set up yet";
+        add(w, "Put the SD card into a computer and open vnc.txt. Fill in wifi, wifi_password and wifi_country, save, and start again");
+        return true;
+    }
+    if (now->wifi == WIFI_JOINED) return false;
+    w->title = all[now->wifi].title;
+    w->trouble = all[now->wifi].trouble;
+    add(w, s->wifi);
+    if (*all[now->wifi].line) add(w, all[now->wifi].line);
+    if (*all[now->wifi].more) add(w, all[now->wifi].more);
+    return true;
+}
+#endif
+
 void waiting_words(struct waiting *w, const struct settings *s, const struct situation *now, char *said, size_t size)
 {
-    *w = (struct waiting){ .step = !now->port || !now->cable ? 0 : !*now->address ? 1 : !now->connected ? 2 : 3 };
+#ifdef WIFI
+    const bool cable = *s->wifi && now->wifi == WIFI_JOINED;
+#else
+    const bool cable = now->port && now->cable;
+#endif
+    *w = (struct waiting){ .step = !cable ? 0 : !*now->address ? 1 : !now->connected ? 2 : 3 };
     if (*s->error) {
         const bool missing = !strncmp(s->error, "There is no vnc.txt", 19);    // see settings_read
         w->trouble = STUCK;
@@ -18,6 +57,9 @@ void waiting_words(struct waiting *w, const struct settings *s, const struct sit
         add(w, "");
         add(w, missing ? "Put the SD card into a computer, copy vnc.txt to it, and start again"
                        : "Put the SD card into a computer, correct vnc.txt, and start again");
+#ifdef WIFI
+    } else if (no_wifi(w, s, now)) {
+#else
     } else if (!now->port) {
         w->trouble = STUCK;
         w->title = "No wired network";
@@ -27,6 +69,7 @@ void waiting_words(struct waiting *w, const struct settings *s, const struct sit
         w->trouble = STUCK;
         w->title = "No network cable";
         add(w, s->wifi ? "This version has no Wi-Fi: plug in a network cable" : "Plug a cable into the Ethernet port");
+#endif
     } else if (!*now->address) {
         w->title = "Waiting for a network address";
         add(w, "The network has not given this Pi an address yet");
