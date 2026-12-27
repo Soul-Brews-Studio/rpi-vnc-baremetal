@@ -57,11 +57,12 @@ struct layout window_layout(const struct shell *sh, const struct desk *d, int n)
     desk_page(&p, d, sh, n);
     int y = S(TITLE) + S(80);                                  // all of them in the window first
     for (int i = 0; i < p.count; i++) y = *p.lines[i] ? desk_words(NULL, 0, y, l.room, S(TEXT), S(LINE), sh->h, 0, p.lines[i]) : y + S(LINE) / 2;
-    const bool server = n == WINDOW_SERVER, buttons = server || n == WINDOW_PICTURE;
-    const int foot = server ? S(72) : S(22);                   // below the buttons
-    const int list = server && (d->count || d->nobody) ? S(22) : 0;
-    l.count = server ? d->count : 0;
-    int high = y - S(6) + list + l.count * S(ROW) + (l.count ? S(8) : 0) + (buttons ? S(32) : 0) + foot;
+    const bool server = n == WINDOW_SERVER, buttons = server ? !d->mistake : n == WINDOW_PICTURE;
+    const int foot = server ? S(72) : S(22);                   // below all that
+    const int button = buttons ? S(32) : 0;                    // above the servers: so they stay where they are when one more is found
+    const int list = server && buttons && (d->count || d->nobody) ? S(36) : 0;
+    l.count = server && buttons ? d->count : 0;
+    int high = y - S(6) + button + list + l.count * S(ROW) + foot;
     for (; high > most_high && l.count; l.count--) high -= S(ROW);
     high = least(most(high, server ? S(286) : 0), most_high);
     if (w->large) high = most_high;
@@ -69,10 +70,10 @@ struct layout window_layout(const struct shell *sh, const struct desk *d, int n)
     l.r.h = high;
     if (!w->large) l.r = kept(sh, l.r);
 
-    l.buttons = buttons ? w->large ? y - S(6) + list + l.count * S(ROW) + (l.count ? S(8) : 0) : high - foot - S(32) : high - S(8);
-    l.rows = l.buttons - (l.count ? S(8) : 0) - l.count * S(ROW);
+    l.buttons = buttons || server ? least(y - S(6), high - foot - l.count * S(ROW) - list - button) : high - S(8);
+    l.rows = l.buttons + button + list;
     l.label = l.rows - S(8);
-    l.end = l.r.y + (list ? l.label - S(22) : l.buttons - S(14));
+    l.end = l.r.y + l.buttons - S(14);
     l.x += l.r.x, l.title = l.r.y + S(TITLE) + S(46), l.words = l.r.y + S(TITLE) + S(80);
     l.buttons += l.r.y, l.rows += l.r.y, l.label += l.r.y;
     if (server) l.way = (struct rect){ l.x, l.r.y + high - S(52), l.room, S(6) < 2 ? 2 : S(6) };
@@ -101,10 +102,10 @@ struct rect spot_place(const struct shell *sh, const struct desk *d, struct spot
     case SPOT_ENLARGE: return (struct rect){ l.r.x + S(12) + 2 * S(21), l.r.y + S(9), S(21), S(21) };
     case SPOT_TITLE: return (struct rect){ l.r.x, l.r.y, l.r.w, S(TITLE) };
     case SPOT_ROW: return at.n < l.count ? (struct rect){ l.x - S(10), l.rows + at.n * S(ROW), l.room + 2 * S(10), S(ROW) - S(2) } : none;
-    case SPOT_LOOK: return at.n == WINDOW_SERVER ? (struct rect){ l.x, l.buttons, S(120), S(32) } : none;
+    case SPOT_LOOK: return at.n == WINDOW_SERVER && !d->mistake ? (struct rect){ l.x, l.buttons, S(120), S(32) } : none;
     case SPOT_SHOW:
         if (at.n == WINDOW_PICTURE) return (struct rect){ l.x, l.buttons, S(96), S(32) };
-        return at.n == WINDOW_SERVER && d->ready ? (struct rect){ l.x + S(132), l.buttons, S(96), S(32) } : none;
+        return at.n == WINDOW_SERVER && !d->mistake && d->ready ? (struct rect){ l.x + S(132), l.buttons, S(96), S(32) } : none;
     default: return l.r;
     }
 }
@@ -150,9 +151,9 @@ static struct spot under_the_pointer(const struct shell *sh, const struct desk *
 
 // ---- the windows
 
-static void place(struct shell *sh, int n)                     // where it is when it opens: not on the kitten's face
+static void place(struct shell *sh, int n)                     // where it is when it opens: beside the others, and not on the kitten's face
 {
-    static const int16_t at[WINDOWS][2] = { { 640, 300 }, { 680, 335 }, { 76, 118 }, { 720, 370 }, { 400, 150 } };
+    static const int16_t at[WINDOWS][2] = { { 24, 490 }, { 632, 40 }, { 76, 118 }, { 850, 420 }, { 400, 150 } };
     const struct size s = size_of(sh->w, sh->h);
     sh->windows[n] = (struct window){ .x = S(at[n][0]), .y = S(at[n][1]) };
 }
@@ -209,6 +210,25 @@ void shell_open(struct shell *sh, int n)
 static bool of_window(struct spot at) { return at.part >= SPOT_CLOSE; }
 static int window_of(struct spot at) { return at.part == SPOT_ROW ? WINDOW_SERVER : at.n; }
 
+static bool is_server(const struct desk *d, int n, const struct found *f)
+{
+    return n < d->count && !memcmp(d->servers[n].address, f->address, 4) && d->servers[n].port == f->port && !strcmp(d->servers[n].name, f->name);
+}
+
+// The list of the servers may be a new one. A click that has begun is only for the server that was under it; the mark of the keyboard
+// goes along with its server
+static void follow(struct shell *sh, const struct desk *d)
+{
+    static const struct spot none;
+    const bool all = shell_front(sh) != WINDOW_SERVER;
+    if (sh->pressed.part == SPOT_ROW && !is_server(d, sh->pressed.n, &sh->held)) sh->pressed = none, change(sh, all);
+    if (sh->focus.part != SPOT_ROW || is_server(d, sh->focus.n, &sh->marked)) return;
+    int n = 0;
+    while (n < d->count && !is_server(d, n, &sh->marked)) n++;
+    sh->focus = n < d->count ? (struct spot){ SPOT_ROW, n } : none;
+    change(sh, all);
+}
+
 static enum ask show(struct shell *sh, const struct desk *d)
 {
     if (!d->ready) shell_open(sh, WINDOW_SERVER);              // it comes as soon as it can, and this one says why it does not yet
@@ -250,6 +270,7 @@ static void press(struct shell *sh, const struct desk *d)
     sh->pressed = menu && !sh->menu ? (struct spot){ SPOT_NONE, 0 } : at;      // a click beside the menu only closes it
     if (sh->pressed.part != SPOT_NONE || menu) change(sh, false);
     if (!of_window(sh->pressed)) return;
+    if (at.part == SPOT_ROW) sh->held = d->servers[at.n];
     const int n = window_of(at);
     raise(sh, n);
     const struct rect r = window_layout(sh, d, n).r;
@@ -284,6 +305,7 @@ enum ask shell_pointer(struct shell *sh, const struct desk *d, int x, int y, int
     static const struct spot none;
     const bool down = buttons & ~sh->buttons & 1, up = ~buttons & sh->buttons & 1;
     enum ask ask = ASK_NOTHING;
+    follow(sh, d);
     sh->moved |= sh->x != x || sh->y != y;
     sh->x = x, sh->y = y, sh->buttons = buttons;
     if (sh->pressed.part == SPOT_TITLE) drag(sh, d);
@@ -329,6 +351,7 @@ enum ask shell_key(struct shell *sh, const struct desk *d, uint32_t keysym, bool
     if (!down) return ASK_NOTHING;
     static const struct spot none;
     struct spot list[STOPS];
+    follow(sh, d);
     const int n = stops(sh, d, list);
     int at = -1, step = 0;
     for (int i = 0; i < n; i++) if (spot_same(list[i], sh->focus)) at = i;
@@ -350,6 +373,7 @@ enum ask shell_key(struct shell *sh, const struct desk *d, uint32_t keysym, bool
     default: return ASK_NOTHING;
     }
     sh->focus = list[at < 0 ? (step > 0 ? 0 : n - 1) : (at + step + n) % n];
+    if (sh->focus.part == SPOT_ROW) sh->marked = d->servers[sh->focus.n];
     change(sh, false);
     return ASK_NOTHING;
 }

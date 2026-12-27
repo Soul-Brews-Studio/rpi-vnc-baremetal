@@ -107,6 +107,78 @@ static void front(void)
     check("a pointer that moves over nothing draws nothing new", !sh.changed && !sh.all && sh.moved);
 }
 
+static bool apart(int a, int b)
+{
+    const struct rect p = at(a), q = at(b);
+    return p.x >= q.x + q.w || q.x >= p.x + p.w || p.y >= q.y + q.h || q.y >= p.y + p.h;
+}
+
+static void places(void)
+{
+    begin();
+    d.count = 1, d.connected = d.ready = true, d.name = "Demo", d.words.step = 4;
+    for (int i = 0; i < DOCK_ICONS; i++) shell_open(&sh, i);
+    const struct rect dock = dock_place(&sh);
+    for (int i = 0; i < DOCK_ICONS; i++) {
+        const struct rect r = at(i);
+        check("a new window is all on the monitor", r.h && r.x >= 0 && r.x + r.w <= w && r.y + r.h <= h);
+        check("and not over the dock", r.x + r.w <= dock.x || r.x >= dock.x + dock.w || r.y + r.h <= dock.y);
+        for (int k = 0; k < i; k++) check("and not over another one", apart(i, k));
+    }
+    d.nobody = true, d.count = 0;                              // the button does not move when a server is found
+    const struct rect before = spot_place(&sh, &d, (struct spot){ SPOT_LOOK, WINDOW_SERVER });
+    for (d.count = 1; d.count <= 2; d.count++) {
+        const struct rect r = spot_place(&sh, &d, (struct spot){ SPOT_LOOK, WINDOW_SERVER });
+        check("\"Look again\" stays where it is", h < 480 || (r.w && r.x == before.x && r.y == before.y));
+    }
+}
+
+static void changes(void)                                      // of the list, while a hand is on it
+{
+    static const struct found more[] = { { "Aaa", { 192, 0, 2, 19 }, 5900 }, { "Demo", { 192, 0, 2, 21 }, 5901 }, { "Demo", { 192, 0, 2, 22 }, 5901 } };
+    int x, y;
+    begin();
+    d.count = 1;
+    middle((struct spot){ SPOT_ROW, 0 }, &x, &y);
+    to(x, y, 1);
+    d.servers = more;
+    to(x, y, 1);
+    check("a click counts only for the server that was pressed", to(x, y, 0) == ASK_NOTHING);
+    check("the next one is for the new one", click(SPOT_ROW, 0) == ASK_SERVER && sh.row == 0);
+    to(x, y, 1);
+    d.looking = true;
+    check("other news do no harm to a click", to(x, y, 0) == ASK_SERVER);
+    begin();
+    middle((struct spot){ SPOT_ROW, 1 }, &x, &y);
+    to(x, y, 1);
+    d.count = 1;
+    check("a server that has gone meanwhile", to(x, y, 0) == ASK_NOTHING);
+    begin();
+    d.servers = more + 1;
+    shell_key(&sh, &d, 0xff09, true);
+    shell_key(&sh, &d, 0xff09, false);
+    d.servers = more;
+    check("the mark of the keyboard goes along with its server", shell_key(&sh, &d, 0xff0d, true) == ASK_SERVER && sh.row == 1);
+    shell_key(&sh, &d, 0xff0d, false);
+    d.servers = two, d.count = 1;
+    check("or it goes with it", shell_key(&sh, &d, 0xff0d, true) == ASK_NOTHING && sh.focus.part == SPOT_NONE);
+}
+
+static void nothing(void)                                      // what is no click, and what offers none
+{
+    int x, y;
+    begin();
+    middle((struct spot){ SPOT_CLOSE, WINDOW_SERVER }, &x, &y);
+    to(x, y, 1);
+    sh.pointer = false;
+    to(x, y, 0);
+    check("the mouse is unplugged with a button down: no click", at(WINDOW_SERVER).h);
+    begin();
+    d.mistake = d.nobody = true;
+    check("with a mistake in vnc.txt there is nobody to connect to", at(WINDOW_SERVER).h && !spot_place(&sh, &d, (struct spot){ SPOT_ROW, 0 }).w &&
+          !spot_place(&sh, &d, (struct spot){ SPOT_LOOK, WINDOW_SERVER }).w);
+}
+
 static void asks(void)
 {
     begin();
@@ -193,7 +265,8 @@ int main(void)
     static const int sizes[][2] = { { 640, 400 }, { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1920, 1080 }, { 1080, 1920 }, { 3840, 2160 } };
     const int n = sizeof sizes / sizeof *sizes;
     static const struct { const char *what; void (*test)(void); } all[] = { { "windows", windows }, { "which is in front", front },
-        { "what the program is asked for", asks }, { "the menu", menu }, { "the keyboard", keyboard } };
+        { "what the program is asked for", asks }, { "where they open", places }, { "a new list under the hand", changes },
+        { "what is no click", nothing }, { "the menu", menu }, { "the keyboard", keyboard } };
     for (size_t t = 0; t < sizeof all / sizeof *all; t++) {
         const int before = failed;
         failed = 0;

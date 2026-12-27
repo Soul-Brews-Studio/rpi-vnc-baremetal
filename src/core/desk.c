@@ -215,7 +215,7 @@ static void servers(struct canvas *c, const struct desk *d, const struct shell *
 {
     const struct size s = size_of(c->w, c->h);
     char t[64] = "No server has announced itself";
-    if (!d->count && !d->nobody) return;
+    if (d->mistake || (!d->count && !d->nobody)) return;
     if (l->count < d->count) text(t, sizeof t, "%d of %d servers. Click one to connect", l->count, d->count);
     else if (d->count) text(t, sizeof t, "Servers. Click one to connect");
     paint_text(c, l->x, l->label, S(13), false, DIM, t);
