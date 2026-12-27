@@ -65,6 +65,24 @@ compile -std=gnu++20 -fno-exceptions -fno-rtti "$here/pi.cpp"
   -sINITIAL_MEMORY=192MB -sALLOW_MEMORY_GROWTH=0 -sSTACK_SIZE=256KB -sENVIRONMENT=web -sFILESYSTEM=0 \
   -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=viewer -sEXPORTED_RUNTIME_METHODS=HEAPU8
 cp "$here"/{index.html,style.css,page.js,board.js,demo.js} "$lab/card/vnc.txt" "$out/"
+
+# The licences of everything that is in viewer.js and viewer.wasm. The mark at the start tells browsers that it is UTF-8
+part() { printf '\n\n======== %s ========\n\n' "$1"; cat; }
+comment() { sed -n '/^\/\/ Copyright/,/^[^/]/{s/^\/\/ \?//p}' "$1"; }                      # the licence at the top of a source
+libs=$work/emscripten/emscripten/system/lib
+{
+  printf '\xef\xbb\xbf'
+  cat "$here/licences.txt"
+  echo "Made from commit $(git -C "$lab" rev-parse HEAD)$(git -C "$lab" diff --quiet HEAD -- src tools card web/viewer || echo ', with changes')."
+  part 'GNU General Public License, version 3' < "$lab/LICENSE"
+  part 'Inter' < <(comment "$lab/src/core/shapes.c")
+  part 'xkeyboard-config' < <(comment "$lab/src/core/keymaps.c")
+  part 'zlib' < "$work/zlib/LICENSE"
+  part 'Emscripten' < "$work/emscripten/emscripten/LICENSE"
+  part 'musl' < "$libs/libc/musl/COPYRIGHT"
+  part 'libc++' < "$libs/libcxx/LICENSE.TXT"
+  part 'libc++abi' < "$libs/libcxxabi/LICENSE.TXT"
+} > "$out/licences.txt"
 ls -l "$out"
 if [ "${1:-}" = serve ]; then
   echo "http://127.0.0.1:${2:-6492}/"

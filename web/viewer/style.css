@@ -12,28 +12,34 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-main { max-width: 1120px; margin: 0 auto; padding: 32px 20px 56px; }
-header { max-width: 44rem; margin-bottom: 20px; }
+main { max-width: 1340px; margin: 0 auto; padding: 24px 20px 56px; }
+header { max-width: 62rem; margin-bottom: 20px; }
 h1 { margin: 0 0 4px; font-size: 30px; line-height: 1.2; font-weight: 650; letter-spacing: -0.015em; }
 h2 { margin: 0 0 10px; font-size: 17px; font-weight: 600; }
 header p { margin: 0; color: var(--soft); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-/* As wide as fits, but never so high that the buttons fall below the window */
-#monitor { position: relative; max-width: min(100%, calc((100vh - 270px) * 16 / 9)); min-width: min(100%, 640px); margin: 0 auto; padding: 10px; background: #0b0b0d; border-radius: 16px; box-shadow: 0 16px 40px rgb(0 0 0 / 0.22); }
+/* As wide as fits, but never so high that the buttons fall below the window. board.js sets --wide and --high: the pixels of the canvas */
+#monitor { position: relative; max-width: min(100%, calc((100vh - 270px) * var(--wide, 1280) / var(--high, 720))); min-width: min(100%, 640px); margin: 0 auto; padding: 10px; background: #0b0b0d; border-radius: 16px; box-shadow: 0 16px 40px rgb(0 0 0 / 0.22); }
 #screen { display: block; width: 100%; height: auto; border-radius: 7px; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
 #screen:focus { outline: none; }
 #monitor:has(#screen:focus) { outline: 3px solid var(--focus); outline-offset: 2px; }
 #screen.picture { cursor: none; }                              /* the demo computer draws the pointer itself */
+@media (min-width: 1340px) and (min-height: 920px) and (max-resolution: 1dppx) {                   /* room for one pixel on one pixel: sharp letters */
+  #monitor { max-width: min(100%, calc(var(--wide, 1280) * 1px + 20px)); }
+}
+@media (max-height: 560px) {                                    /* a phone held sideways: all of the monitor, and room beside it to move the page */
+  #monitor { min-width: 0; max-width: min(100% - 80px, calc((100svh - 36px) * var(--wide, 1280) / var(--high, 720) + 20px)); }
+}
 #off { font-size: 18px; position: absolute; inset: 10px; margin: 0; display: grid; place-items: center; color: #b9b9c0; background: #000; border-radius: 7px; }
 #leave { position: absolute; top: 14px; left: 14px; }
 
 /* Full screen; "fill": where a browser has none, like the one of an iPhone */
 #monitor:fullscreen, #monitor.fill { max-width: none; min-width: 0; padding: 0; border-radius: 0; display: grid; place-items: center; background: #000; outline: none; }
 #monitor.fill { position: fixed; inset: 0; z-index: 1; }
-#monitor:fullscreen #screen, #monitor.fill #screen { width: auto; height: auto; max-width: 100%; max-height: 100%; aspect-ratio: 16 / 9; border-radius: 0; }
-#monitor:fullscreen #screen { width: min(100vw, 177.78vh); }
-#monitor.fill #screen { width: min(100vw, 177.78dvh); }
+#monitor:fullscreen #screen, #monitor.fill #screen { border-radius: 0; }
+#monitor:fullscreen #screen { width: min(100vw, 100vh * var(--wide, 1280) / var(--high, 720)); }
+#monitor.fill #screen { width: min(100vw, 100dvh * var(--wide, 1280) / var(--high, 720)); }
 
 #focus { min-height: 36px; margin: 10px 0 6px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; color: var(--soft); text-align: center; }
 #soft { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
@@ -53,6 +59,9 @@ dl { margin: 0; }
 dt { font-weight: 600; }
 dd { margin: 0 0 12px; color: var(--soft); }
 
+footer { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+footer p { max-width: 62rem; margin: 0; }
+a { color: inherit; }
 details { margin-top: 28px; }
 summary { padding: 8px 0; font-weight: 600; cursor: pointer; }
 form { display: grid; gap: 8px; }
@@ -67,4 +76,11 @@ code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ov
   #monitor { padding: 6px; border-radius: 11px; }
   #off { inset: 6px; }
   #below { grid-template-columns: minmax(0, 1fr); }
+  /* Nothing here may move when the screen gets or loses the keyboard: that happens between a finger's touch and its click */
+  #focus { flex-direction: column; flex-wrap: nowrap; justify-content: start; }
+  #focus span { min-height: 24px; }
+  #release[hidden] { display: block !important; visibility: hidden; }
+  #controls { display: grid; grid-template-columns: 1fr 1fr; }
+  #controls button { padding: 8px; }
 }
+@media (max-width: 380px) { #focus span { min-height: 48px; } }     /* two lines */

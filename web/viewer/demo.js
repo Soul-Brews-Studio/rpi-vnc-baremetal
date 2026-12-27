@@ -28,15 +28,17 @@ export class Demo {
 
   tick() { this.#session?.update(performance.now()); }         // once for each picture of the page
 
-  // The answer to any mDNS question about this computer: our address, for who opens it, and the packet
-  names() {
-    const name = (...labels) => labels.flatMap(l => [l.length, ...ascii(l)]).concat(0);
-    const service = name('_rfb', '_tcp', 'local'), me = name('Demo computer', '_rfb', '_tcp', 'local'), host = name('demo', 'local');
-    const record = (who, type, data) => [...who, ...be16(type), 0, 1, ...be32(120), ...be16(data.length), ...data];
-    const ip = this.address.split('.').map(Number);
-    return Uint8Array.from([...ip, 0, 0, 0x84, 0, 0, 0, 0, 3, 0, 0, 0, 0,
-      ...record(service, 12, me), ...record(me, 33, [0, 0, 0, 0, ...be16(5900), ...host]), ...record(host, 1, ip)]);
-  }
+  names() { return names('Demo computer', 'demo', this.address); }
+}
+
+// The answer of a computer to any mDNS question: its address, for who opens the packet, and the packet
+export function names(title, hostname, address) {
+  const name = (...labels) => labels.flatMap(l => [l.length, ...ascii(l)]).concat(0);
+  const service = name('_rfb', '_tcp', 'local'), me = name(title, '_rfb', '_tcp', 'local'), host = name(hostname, 'local');
+  const record = (who, type, data) => [...who, ...be16(type), 0, 1, ...be32(120), ...be16(data.length), ...data];
+  const ip = address.split('.').map(Number);
+  return Uint8Array.from([...ip, 0, 0, 0x84, 0, 0, 0, 0, 3, 0, 0, 0, 0,
+    ...record(service, 12, me), ...record(me, 33, [0, 0, 0, 0, ...be16(5900), ...host]), ...record(host, 1, ip)]);
 }
 
 // ---- the VNC server
@@ -432,7 +434,7 @@ class Desktop {
     const shown = lines.slice(-6);
     if (!this.text) {
       c.fillStyle = '#6b6f73';
-      c.fillText('Click the screen and type.', r.x + 24, r.y + 40);
+      c.fillText(matchMedia('(any-pointer: coarse) and (hover: none)').matches ? 'Tap Keyboard, under the screen, to type.' : 'Click the screen and type.', r.x + 24, r.y + 40);
     }
     c.fillStyle = '#22313f';
     shown.forEach((line, i) => c.fillText(line, r.x + 20, r.y + 40 + i * 32));

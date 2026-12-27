@@ -1,4 +1,5 @@
 // The hardware around the program, as pi.cpp asks for it: clock, serial port, monitor and network port.
+import { names } from './demo.js';
 
 const CALLING = 0, OPEN = 1, REFUSED = 2, NO_ANSWER = 3, CLOSED = 4;   // as in pi.cpp
 
@@ -28,6 +29,8 @@ export class Board {
   monitor(memory, at, w, h) {
     this.canvas.width = w;
     this.canvas.height = h;
+    this.canvas.parentElement.style.setProperty('--wide', w);
+    this.canvas.parentElement.style.setProperty('--high', h);
     this.#image = new ImageData(new Uint8ClampedArray(memory, at, w * h * 4), w, h);
   }
   show(x, y, w, h) {
@@ -39,6 +42,7 @@ export class Board {
 // One cable, and at its other end one computer: the demo, or the real one behind a WebSocket (websockify)
 export class Network {
   relay = '';                                                  // the address of that WebSocket; empty: the demo
+  complain = () => { };                                        // tells the visitor what the program cannot know: how the WebSocket is
   #cable = true;
   #answers = [];
   #line = null;                                                // { state, input: [Uint8Array], waiting: [Uint8Array], peer }
@@ -52,11 +56,13 @@ export class Network {
     if (on && line?.peer) for (const bytes of line.waiting.splice(0)) line.peer.receive(bytes);
   }
 
-  // ---- names: mDNS
+  // ---- names: mDNS. Behind the WebSocket is not the demo computer, so it has a name and an address of its own
 
-  ask(question) {
+  restart() { this.#answers = []; }                            // an answer to the program before this one is not for this one
+  ask() {
     if (!this.#cable || (!this.relay && !this.demo.on)) return;
-    setTimeout(() => this.#answers.push(this.demo.names(question)), 300);
+    const answers = this.#answers;
+    setTimeout(() => answers.push(this.relay ? names('Your WebSocket', 'websocket', '192.0.2.30') : this.demo.names()), 300);
   }
   answer(to) {                                                 // the address of who answers, then the packet
     const packet = this.#cable && this.#answers.shift();
@@ -88,15 +94,27 @@ export class Network {
   }
 
   #call(line, deliver, end) {
-    let socket;
-    try { socket = new WebSocket(this.relay, 'binary'); } catch { line.state = NO_ANSWER; return; }
+    const relay = this.relay;
+    let socket, came = false;
+    try {
+      socket = new WebSocket(relay, 'binary');
+    } catch (e) {
+      line.state = NO_ANSWER;
+      this.complain(`The browser does not open the WebSocket ${relay}: ${e.message}`);
+      return;
+    }
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       line.state = OPEN;
       line.peer = { receive: bytes => socket.send(bytes), close: () => socket.close() };
     };
-    socket.onmessage = e => deliver(new Uint8Array(e.data));
-    socket.onclose = end;
+    socket.onmessage = e => { came = true; deliver(new Uint8Array(e.data)); };
+    socket.onclose = () => {
+      const opened = line.state !== CALLING;
+      if (!opened) this.complain(`The WebSocket ${relay} did not open. Does websockify run there?`);
+      else if (!came && line.state === OPEN) this.complain(`The WebSocket ${relay} opened, but no VNC server answers behind it`);
+      line.state = opened ? CLOSED : NO_ANSWER;
+    };
   }
 
   receive(to) {                                                // how much came; 0: nothing yet; -1: it is over. No room in "to": 1 for "something"

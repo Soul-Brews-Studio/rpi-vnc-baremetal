@@ -29,7 +29,7 @@ socket.onmessage = e => {
   const m = JSON.parse(e.data);
   if (m.id) return waiting.get(m.id)(m);
   if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
-  if (m.method === 'Log.entryAdded' && !m.params.entry.text.includes('willReadFrequently'))           // that is this test, which reads the canvas
+  if (m.method === 'Log.entryAdded' && !/willReadFrequently|ws:\/\/127\.0\.0\.1:1\//.test(m.params.entry.text))  // those are this test's: it reads the canvas, and calls where nobody is
     problems.push(m.params.entry.text);
   if (m.method === 'Network.requestWillBeSent') requests.push(m.params.request.url);
 };
@@ -189,11 +189,117 @@ try {
   await boot(`.replace(/^keyboard =.*$/m, 'keyboard = us').replace(/^resolution =.*$/m, 'resolution =').replace(/^stats =.*$/m, 'stats = no')`);
   await until('PICTURE on the screen', 30, from);
 
+  // A WebSocket: an address that is none, then one where nobody is
+  await run(`(() => { document.getElementById('relay').value = 'nonsense'; document.getElementById('card').requestSubmit(); })()`);
+  check('an address that is none is refused', !await run(`document.getElementById('relay').checkValidity()`) && await run('catlab.network.relay') === '');
+  from = (await log()).length;
+  await run(`(() => { const r = document.getElementById('relay'); r.value = 'ws://127.0.0.1:1'; r.dispatchEvent(new Event('input')); document.getElementById('card').requestSubmit(); })()`);
+  await until('did not open. Does websockify run there?', 20, from);
+  await until(') Nothing answers', 10, from);
+  await sleep(200);
+  await shot('13-dead-websocket');
+  let said = (await log()).slice(from);
+  check('a dead WebSocket is said to be one, and nothing of the demo computer', said.includes('Your WebSocket (192.0.2.30:5900)') && !said.includes('192.0.2.20') && !said.includes('no VNC server runs on it'),
+    said.split('\n').filter(l => /WebSocket|answers/.test(l)).slice(0, 4).join(' / '));
+  from = (await log()).length;
+  await run(`(() => { document.getElementById('relay').value = ''; document.getElementById('card').requestSubmit(); })()`);
+  await until('PICTURE on the screen', 30, from);
+
+  // Monitors that are not 16:9 keep their form, in the page and in full screen
+  const form = `(() => { const c = document.getElementById('screen'), r = c.getBoundingClientRect(); return [r.width / r.height / (c.width / c.height), r.width, r.height]; })()`;
+  for (const size of ['1024x768', '800x600']) {
+    await boot(`.replace(/^resolution =.*$/m, 'resolution = ${size}')`);
+    await until('PICTURE on the screen', 30, from);
+    const inPage = await run(form);
+    await send('Runtime.evaluate', { expression: `document.getElementById('full').click()`, userGesture: true });
+    await sleep(700);
+    const full = await run(form);
+    if (size === '1024x768') await shot('14-full-screen-4-3');
+    await run('document.exitFullscreen()');
+    await sleep(300);
+    await run(`document.getElementById('monitor').classList.add('fill')`);
+    const fill = await run(form);
+    await run(`document.getElementById('monitor').classList.remove('fill')`);
+    check(`${size} is not stretched`, [inPage, full, fill].every(f => Math.abs(f[0] - 1) < 0.005), [inPage, full, fill].map(f => f.slice(1).map(Math.round).join('x')).join(', ') + ' in the page, full screen, without full screen');
+  }
+  await boot(`.replace(/^resolution =.*$/m, 'resolution =')`);
+  await until('PICTURE on the screen', 30, from);
+
+  // An ordinary monitor: each pixel of the canvas is one pixel of the window. The title of the demo desktop stands still, so it can be compared
+  for (const [width, height] of [[1920, 950], [2560, 1300]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await sleep(500);
+    const picture = (await send('Page.captureScreenshot')).data;
+    if (width === 1920) writeFileSync(shots + '15-pixel-for-pixel.png', Buffer.from(picture, 'base64'));
+    const differ = await run(`(async () => {
+      const c = document.getElementById('screen'), r = c.getBoundingClientRect(), i = new Image(), page = new OffscreenCanvas(${width}, ${height}).getContext('2d');
+      i.src = 'data:image/png;base64,${picture}';
+      await i.decode();
+      page.drawImage(i, 0, 0);
+      const a = page.getImageData(Math.round(r.left) + 40, Math.round(r.top) + 24, 420, 66).data, b = c.getContext('2d').getImageData(40, 24, 420, 66).data;
+      return [r.width, a.reduce((n, v, i) => n + (v !== b[i]), 0)]; })()`);
+    check(`pixel for pixel in a window of ${width}x${height}`, differ[0] === 1280 && !differ[1], `width ${differ[0]}, ${differ[1]} of ${420 * 66 * 4} bytes differ`);
+  }
+  await send('Emulation.clearDeviceMetricsOverride');
+
+  // A phone, with real touches: the first tap after touching the screen must hit the button
+  const tap = async (x, y) => {
+    await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await sleep(60);
+    await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(400);
+  };
+  const box = id => run(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y, h: r.height, below: r.bottom }; })()`);
+  const label = id => run(`document.getElementById('${id}').textContent`);
+  const words = () => run(`document.getElementById('focus').firstElementChild.textContent`);
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await run(`addEventListener('click', e => { window.hit = e.target.id; }, true)`);
+  for (const width of [390, 320]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 2, mobile: true });
+    await run('scrollTo(0, 0); document.activeElement.blur()');
+    await sleep(500);
+    if (width === 390) await shot('11-phone');
+    check(`nothing is wider than a phone of ${width}`, await run('document.documentElement.scrollWidth') <= width);
+    const missed = [];
+    for (const id of ['cable', 'server', 'panel', 'power']) for (const part of [0.1, 0.5, 0.9]) for (const again of [0, 1]) {        // twice: on and off
+      const s = await box('screen');
+      await tap(s.x, s.y + s.h / 2);
+      if (await run('!!catlab.machine && document.activeElement.id !== "screen"')) missed.push('focus');
+      const b = await box(id), old = await label(id);
+      await run('window.hit = null');
+      await tap(b.x, b.y + b.h * part);
+      if (await run('window.hit') !== id || (id !== 'panel' && await label(id) === old)) missed.push(`${id} at ${part}`);
+    }
+    check(`${width} wide: the first tap on a button works`, !missed.length, missed.join(', ') || '24 of 24');
+  }
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await sleep(300);
+  let s = await box('screen');
+  await tap(s.x, s.y + s.h / 2);
+  check('a phone is told how to type', (await words()).includes('tap Keyboard'), await words());
+  const k = await box('typing');
+  await tap(k.x, k.y + k.h / 2);
+  check('and Keyboard is a text field, which opens one', await run('document.activeElement.id') === 'soft', await words());
+  await run('document.activeElement.blur(); catlab.demo.desktop.text = ""');
+  for (let i = 0; i < 200 && !await run('catlab.demo.watched'); i++) await sleep(100);
+  await sleep(2500);
+  await shot('16-phone-hint');
+
+  await send('Emulation.setDeviceMetricsOverride', { width: 844, height: 390, deviceScaleFactor: 2, mobile: true });
   await sleep(500);
-  await shot('11-phone');
-  check('nothing is wider than a phone', await run('document.documentElement.scrollWidth') <= 390);
+  await run(`document.getElementById('monitor').scrollIntoView({ block: 'center' })`);
+  await sleep(300);
+  await shot('17-phone-sideways');
+  const m = await run(`(() => { const r = document.getElementById('monitor').getBoundingClientRect(); return [r.top, r.bottom, r.left, innerWidth - r.right].map(Math.round); })()`);
+  check('held sideways, the whole monitor fits', m[0] >= 0 && m[1] <= 390 && m[2] >= 40 && m[3] >= 40, `from ${m[0]} to ${m[1]} of 390, ${m[2]} free on its left`);
+  await run('scrollTo(0, 0)');
+
+  // What a visitor may do with it, and who made the pictures
+  const licences = await run(`fetch('licences.txt').then(r => r.text())`);
+  check('licences', ['GNU GENERAL PUBLIC LICENSE', 'SIL OPEN FONT LICENSE Version 1.1', 'Joseph Moss', 'Jean-loup Gailly', 'Emscripten authors', 'musl as a whole', 'LLVM Exceptions', 'Made from commit']
+    .every(t => licences.includes(t)) && await run(`!!document.querySelector('a[href="licences.txt"]') && document.body.innerText.includes('GNU General Public License')`), licences.match(/Made from.*/)?.[0]);
+  check('the kitten is labelled', await run(`/kitten\\s+AI-generated/.test(document.body.innerText)`));
+  await send('Page.captureScreenshot', { captureBeyondViewport: true }).then(p => writeFileSync(shots + '18-phone-whole-page.png', Buffer.from(p.data, 'base64')));
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await send('Emulation.clearDeviceMetricsOverride');
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });

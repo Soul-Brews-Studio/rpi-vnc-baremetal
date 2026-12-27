@@ -19,6 +19,8 @@ function print(line, ours) {
   if (low) log.scrollTop = log.scrollHeight;
 }
 
+network.complain = line => print(line, true);
+
 // ---- power. Each start is a new copy of the program with new memory, as on the Pi
 
 let code;                                                      // compiled once
@@ -32,6 +34,7 @@ async function powerOn() {
   const start = ++starts, compiled = await program();
   if (start !== starts) return;                                // somebody was faster with the button
   const card = new TextEncoder().encode($('file').value).subarray(0, 65536);
+  network.restart();
   const parts = new Board(screen, line => print(line), network);
   const made = await create({
     board: parts,
@@ -147,8 +150,12 @@ $('soft').addEventListener('beforeinput', e => {
 
 function tell() {                                              // who has the keyboard
   const soft = document.activeElement === $('soft'), taken = soft || document.activeElement === screen;
+  const touch = matchMedia('(any-pointer: coarse) and (hover: none)').matches;           // a phone opens its keyboard only for a text field: not for the screen
   $('focus').firstElementChild.textContent = !machine ? 'Switch the power on to start.'
-    : soft ? 'What you type goes to the screen.' : taken ? 'The screen has your keyboard.' + (matchMedia('(any-hover: hover)').matches ? ' Press Esc to get it back.' : '') : 'Click the screen to give it your keyboard.';
+    
+    : soft ? 'What you type goes to the screen.'
+    : touch ? 'Draw with a finger. To type, tap Keyboard.'
+    : taken ? 'The screen has your keyboard. Press Esc to get it back.' : 'Click the screen to give it your keyboard.';
   $('release').hidden = !taken || !machine;
 }
 for (const e of [screen, $('soft')]) {
@@ -210,12 +217,20 @@ $('power').onclick = () => {
   }
 };
 $('typing').onclick = () => $('soft').focus({ preventScroll: true });
+$('relay').oninput = () => $('relay').setCustomValidity('');
 $('card').onsubmit = e => {
   e.preventDefault();
+  const relay = $('relay').value.trim();
+  if (relay && !/^wss?:\/\/[^\s/]/i.test(relay)) {
+    $('relay').setCustomValidity('The address of a WebSocket begins with ws:// or wss://');
+    $('relay').reportValidity();
+    return;
+  }
   if (machine) powerOff();
-  network.relay = $('relay').value.trim();
+  network.relay = relay;
   $('server').disabled = !!network.relay;
   print('You saved the card and started again', true);
+  if (relay) print(`"Your WebSocket" is ${relay}. The demo computer is not in use`, true);
   powerOn();
   scrollTo({ top: 0 });
 };
