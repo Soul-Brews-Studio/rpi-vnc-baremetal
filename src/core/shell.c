@@ -292,7 +292,7 @@ enum ask shell_pointer(struct shell *sh, const struct desk *d, int x, int y, int
     if (up) {
         const struct spot pressed = sh->pressed;
         sh->pressed = none;
-        if (looks_alive(pressed)) change(sh, of_window(pressed) && window_of(pressed) != shell_front(sh));
+        if (looks_alive(pressed) || pressed.part == SPOT_TITLE) change(sh, of_window(pressed) && window_of(pressed) != shell_front(sh));
         // From the kitten down to a word of the menu in one go is a click on that word, too
         if (spot_same(now, pressed) || (pressed.part == SPOT_LOGO && now.part == SPOT_ITEM)) ask = act(sh, d, now);
     }

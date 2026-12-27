@@ -144,7 +144,7 @@ void desk_page(struct page *p, const struct desk *d, const struct shell *sh, int
         p->title = !d->port ? "No wired network" : d->cable ? "The cable is in" : "No network cable";
         add(p, !d->port ? "This Pi has no Ethernet port that works" : d->cable ? "The Ethernet port works" : "Plug a cable into the Ethernet port");
         if (!d->port) break;
-        add(p, "Received from remote computers: %u.%u MB", (unsigned)(d->received / 1000000), (unsigned)(d->received / 100000 % 10));
+        add(p, "Received so far: %u.%u MB", (unsigned)(d->received / 1000000), (unsigned)(d->received / 100000 % 10));
         if (d->connected) add(p, "Right now: %u KB/s", d->rate);
         break;
     case WINDOW_ADDRESS:
@@ -245,7 +245,9 @@ static void window(struct canvas *c, const struct desk *d, const struct shell *s
         paint_box(c, r, 0, 0xfafafb, 0xfafafb, 256);
     } else {
         paint_shadow(c, (struct rect){ r.x, r.y + S(12), r.w, r.h }, S(12), S(38), front ? 96 : 50);
-        paint_glass(c, r, S(12), S(18), 0xffffff, 226);
+        // While it is dragged, what is behind it is not blurred: that takes half of the time, and a hand feels it
+        if (sh->pressed.part == SPOT_TITLE && sh->pressed.n == n) paint_box(c, r, S(12), 0xffffff, 0xffffff, 226);
+        else paint_glass(c, r, S(12), S(18), 0xffffff, 226);
     }
     paint_box(c, (struct rect){ r.x, r.y + S(TITLE), r.w, S(1) < 1 ? 1 : S(1) }, 0, 0xd8d8dc, 0xd8d8dc, 200);
     lights(c, r, sh, n, front);
