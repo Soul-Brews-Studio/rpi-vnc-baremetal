@@ -2,11 +2,12 @@ Wi-Fi for the program of the Raspberry Pi 3 Model A+: from our other project rpi
 chip. The driver (addon/wlan) and wpa_supplicant (addon/wlan/hostap, a submodule at 966cab4a3bc958e7ff304a46d91a6172a1bfecaf).
 
 - wpa_supplicant takes its configuration from memory: the password stands in one file on the card, not in two.
-- It tells its state, how often the network has refused the password, and whether there is a network with this name.
+- It tells its state, how often the network has refused the password, and whether there is a network with this name, and with WPA2.
 - What comes from the air may have any length and any contents: a packet, a beacon, a list of networks.
 - An error on the way to the chip costs one packet, and not the driver. Nothing waits for the chip without an end.
 - The last message of the handshake goes out before the new key counts.
 - The chip answers again after a restart without a loss of power.
+- The start of the chip goes on after a lost command, and begins again as often as it needs to.
 
 diff --git a/addon/wlan/bcm4343.cpp b/addon/wlan/bcm4343.cpp
 index 1432685..966d276 100644
@@ -207,7 +208,7 @@ index 7ecbcd5..fdc5510 100644
  	if(!write){
  		cachedinvse(dmabuf ? dmabuf : buf, len);
 diff --git a/addon/wlan/ether4330.c b/addon/wlan/ether4330.c
-index 7a42469..d323b67 100644
+index 7a42469..3f1c0b3 100644
 --- a/addon/wlan/ether4330.c
 +++ b/addon/wlan/ether4330.c
 @@ -32,6 +32,7 @@ enum{
@@ -263,7 +264,37 @@ index 7a42469..d323b67 100644
  	i = 0;
  	while((ocr & (1<<31)) == 0){
  		if(++i > 5){
-@@ -690,13 +703,38 @@ sbmem(int write, uchar *buf, int len, ulong off)
+@@ -670,10 +683,15 @@ sbrw(int fn, int write, uchar *buf, int len, ulong off)
+ 	poperror();
+ }
+ 
++/*
++ * Only for the start, more than a megabyte. Nothing happens when the chip gets
++ * a piece twice, so one lost command does not cost all of it.
++ */
+ static void
+ sbmem(int write, uchar *buf, int len, ulong off)
+ {
+ 	ulong n;
++	int retry;
+ 
+ 	n = ROUNDUP(off, Sbwsize) - off;
+ 	if(n == 0)
+@@ -681,8 +699,13 @@ sbmem(int write, uchar *buf, int len, ulong off)
+ 	while(len > 0){
+ 		if(n > len)
+ 			n = len;
++		retry = 0;
++		while(waserror())
++			if(++retry == 10)
++				nexterror();
+ 		sbwindow(off);
+ 		sbrw(Fn1, write, buf, n, off & (Sbwsize-1));
++		poperror();
+ 		off += n;
+ 		buf += n;
+ 		len -= n;
+@@ -690,13 +713,38 @@ sbmem(int write, uchar *buf, int len, ulong off)
  	}
  }
  
@@ -302,7 +333,7 @@ index 7a42469..d323b67 100644
  	n = 2048;
  	while(len > 0){
  		m = n;
-@@ -705,8 +743,10 @@ packetrw(int write, uchar *buf, int len)
+@@ -705,8 +753,10 @@ packetrw(int write, uchar *buf, int len)
  		retry = 0;
  		while(waserror()){
  			sdioabort(Fn2);
@@ -314,7 +345,7 @@ index 7a42469..d323b67 100644
  		}
  		if (m != n){
  			if (write)
-@@ -1077,8 +1117,9 @@ upload(Ctlr *ctl, char *file, int isconfig)
+@@ -1077,8 +1127,9 @@ upload(Ctlr *ctl, char *file, int isconfig)
  	Chan *c;
  	uchar *buf;
  	uchar *cbuf;
@@ -325,7 +356,7 @@ index 7a42469..d323b67 100644
  	buf = cbuf = nil;
  	c = findfirmware(file);
  	if(waserror()){
-@@ -1087,17 +1128,17 @@ upload(Ctlr *ctl, char *file, int isconfig)
+@@ -1087,17 +1138,17 @@ upload(Ctlr *ctl, char *file, int isconfig)
  		sdfree(cbuf);
  		nexterror();
  	}
@@ -346,10 +377,12 @@ index 7a42469..d323b67 100644
  		if(n <= 0)
  			break;
  		if(isconfig){
-@@ -1243,6 +1284,20 @@ fwload(Ctlr *ctl)
+@@ -1243,6 +1294,23 @@ fwload(Ctlr *ctl)
   * Communication of data and control packets
   */
  
++int ether4330silent;		/* it is not the network which is gone, but the chip */
++
 +/*
 + * The chip is of no use any more. Whoever shows the state of the link has to
 + * know. Only rproc() comes here, as with the events of the chip itself.
@@ -358,6 +391,7 @@ index 7a42469..d323b67 100644
 +giveup(Ctlr *ctl, const char *why)
 +{
 +	warning(why);
++	ether4330silent = 1;
 +	if(ctl->status == Connected){
 +		linkdown(ctl);
 +		callevhndlr(ctl, ether_event_disassoc, 0);
@@ -367,7 +401,7 @@ index 7a42469..d323b67 100644
  static void
  intwait(Ctlr *ctlr, int wait)
  {
-@@ -1267,6 +1322,8 @@ intwait(Ctlr *ctlr, int wait)
+@@ -1267,6 +1335,8 @@ intwait(Ctlr *ctlr, int wait)
  			cfgwritel(Fn1, ctlr->sdregs + Sbmbox, 2);	/* ack */
  			if(mbox & 0x8)
  				print("ether4330: firmware ready\n");
@@ -376,7 +410,7 @@ index 7a42469..d323b67 100644
  		}
  		if(ints & FrameInt)
  			break;
-@@ -1284,6 +1341,12 @@ wlreadpkt(Ctlr *ctl)
+@@ -1284,6 +1354,12 @@ wlreadpkt(Ctlr *ctl)
  	b = allocb(2048);
  	p = (Sdpcm*)b->wp;
  	qlock(&ctl->pktlock);
@@ -389,7 +423,7 @@ index 7a42469..d323b67 100644
  	for(;;){
  		packetrw(0, b->wp, sizeof(*p));
  		len = p->len[0] | p->len[1]<<8;
-@@ -1296,11 +1359,7 @@ wlreadpkt(Ctlr *ctl)
+@@ -1296,11 +1372,7 @@ wlreadpkt(Ctlr *ctl)
  		if(lenck != (len ^ 0xFFFF) ||
  		   len < sizeof(*p) || len > 2048){
  			print("ether4330: wlreadpkt error len %.4x lenck %.4x\n", len, lenck);
@@ -402,7 +436,7 @@ index 7a42469..d323b67 100644
  			continue;
  		}
  		if(len > sizeof(*p))
-@@ -1308,10 +1367,32 @@ wlreadpkt(Ctlr *ctl)
+@@ -1308,10 +1380,32 @@ wlreadpkt(Ctlr *ctl)
  		b->wp += len;
  		break;
  	}
@@ -435,7 +469,7 @@ index 7a42469..d323b67 100644
  static void
  txstart(Ether *edev)
  {
-@@ -1329,7 +1410,7 @@ txstart(Ether *edev)
+@@ -1329,7 +1423,7 @@ txstart(Ether *edev)
  	}
  	for(;;){
  		lock(&ctl->txwinlock);
@@ -444,7 +478,7 @@ index 7a42469..d323b67 100644
  			//print("f");
  			unlock(&ctl->txwinlock);
  			break;
-@@ -1351,21 +1432,17 @@ txstart(Ether *edev)
+@@ -1351,21 +1445,17 @@ txstart(Ether *edev)
  		put2(p->len, len);
  		put2(p->lenck, ~len);
  		p->chanflg = 2;
@@ -469,7 +503,7 @@ index 7a42469..d323b67 100644
  		packetrw(1, b->rp, len);
  		ctl->txseq++;
  		poperror();
-@@ -1386,17 +1463,37 @@ rproc(void *a)
+@@ -1386,17 +1476,39 @@ rproc(void *a)
  	Cmd *q;
  	int flowstart;
  	int bdc;
@@ -501,13 +535,15 @@ index 7a42469..d323b67 100644
 +		}
  		b = wlreadpkt(ctl);
 +		poperror();
-+		if(fails >= 8)
++		if(fails >= 8){
 +			warning("The Wi-Fi chip answers again");
++			ether4330silent = 0;
++		}
 +		fails = 0;
  		if(b == nil){
  			intwait(ctl, 1);
  			continue;
-@@ -1405,7 +1502,7 @@ rproc(void *a)
+@@ -1405,7 +1517,7 @@ rproc(void *a)
  		if(p->window != ctl->txwindow || p->fcmask != ctl->fcmask){
  			lock(&ctl->txwinlock);
  			if(p->window != ctl->txwindow){
@@ -516,7 +552,7 @@ index 7a42469..d323b67 100644
  					flowstart = 1;
  				ctl->txwindow = p->window;
  			}
-@@ -1673,7 +1770,7 @@ waitjoin(Ctlr *ctl)
+@@ -1673,7 +1785,7 @@ waitjoin(Ctlr *ctl)
  {
  	int n;
  
@@ -525,7 +561,7 @@ index 7a42469..d323b67 100644
  	n = ctl->joinstatus;
  	ctl->joinstatus = 0;
  	return n - 1;
-@@ -1719,6 +1816,10 @@ wlcmd(Ctlr *ctl, int write, int op, void *data, int dlen, void *res, int rlen)
+@@ -1719,6 +1831,10 @@ wlcmd(Ctlr *ctl, int write, int op, void *data, int dlen, void *res, int rlen)
  	put4(q->len, tlen);
  	put2(q->flags, write? 2 : 0);
  	put2(q->id, ++ctl->reqid);
@@ -536,7 +572,7 @@ index 7a42469..d323b67 100644
  	put4(q->status, 0);
  	b->wp += sizeof(*q);
  
-@@ -1729,16 +1830,25 @@ wlcmd(Ctlr *ctl, int write, int op, void *data, int dlen, void *res, int rlen)
+@@ -1729,16 +1845,25 @@ wlcmd(Ctlr *ctl, int write, int op, void *data, int dlen, void *res, int rlen)
  	b->wp += tlen;
  
  	if(iodebug) dump("cmd", b->rp, len);
@@ -564,7 +600,7 @@ index 7a42469..d323b67 100644
  	p = (Sdpcm*)b->rp;
  	q = (Cmd*)(b->rp + p->doffset);
  	if(q->status[0] | q->status[1] | q->status[2] | q->status[3]){
-@@ -1901,6 +2011,7 @@ wljoin(Ctlr *ctl, char *ssid, int chan, uchar *bssid)
+@@ -1901,6 +2026,7 @@ wljoin(Ctlr *ctl, char *ssid, int chan, uchar *bssid)
  		assert(p == params + sizeof(params) - 4);
  	}
  
@@ -572,7 +608,7 @@ index 7a42469..d323b67 100644
  	wlsetvar(ctl, "join", params, chan? sizeof params : sizeof params - 4);
  	ctl->status = Connecting;
  	switch(waitjoin(ctl)){
-@@ -2476,11 +2587,9 @@ etherbcmctl(Ether* edev, const void* buf, long n)
+@@ -2476,11 +2602,9 @@ etherbcmctl(Ether* edev, const void* buf, long n)
  		break;
  	case CMjoin:	/* join essid bssid channel wep|on|off|wpakey */
  		if(strcmp(cb->f[1], "") != 0){	/* empty string for no change */
@@ -587,7 +623,7 @@ index 7a42469..d323b67 100644
  		}else if(ctlr->essid[0] == 0)
  			cmderror(cb, "essid not set");
  		if(parseether(ea, cb->f[2]) < 0)
-@@ -2514,6 +2623,8 @@ etherbcmctl(Ether* edev, const void* buf, long n)
+@@ -2514,6 +2638,8 @@ etherbcmctl(Ether* edev, const void* buf, long n)
  			cmderror(cb, "bad ether addr");
  		if(wpaparsekey(&ctlr->keys[0], &iv, cb->f[2]))
  			cmderror(cb, "bad wpa key");
@@ -596,7 +632,7 @@ index 7a42469..d323b67 100644
  		wlwpakey(ctlr, ct->index, iv, ea);
  		break;
  	case CMdisassoc:	/* disassoc reason */
-@@ -2598,6 +2709,7 @@ static void
+@@ -2598,6 +2724,7 @@ static void
  etherbcmattach(Ether* edev)
  {
  	Ctlr *ctlr;
@@ -604,22 +640,17 @@ index 7a42469..d323b67 100644
  
  	ctlr = edev->ctlr;
  	qlock(&ctlr->alock);
-@@ -2607,12 +2719,26 @@ etherbcmattach(Ether* edev)
+@@ -2607,17 +2734,33 @@ etherbcmattach(Ether* edev)
  		nexterror();
  	}
  	if(ctlr->edev == nil){
-+		/*
-+		 * More than a megabyte goes over the bus here. One error in it, and
-+		 * there would be no Wi-Fi until the computer starts again.
-+		 */
-+		tries = 1;
++		/* Without the chip there is nothing else to do: so again and again */
++		tries = 0;
 +		while(waserror()){
-+			if(tries == 3 || strcmp(up->errstr, Eio) != 0)
-+				nexterror();
-+			tries++;
-+			warning("The Wi-Fi chip did not start, one more try");
++			if(tries < 3)
++				warning("The Wi-Fi chip did not start, one more try");
 +			ctlr->chipid = 0;
-+			tsleep(&up->sleep, return0, nil, 500);
++			tsleep(&up->sleep, return0, nil, tries++ < 3 ? 500 : 5000);
 +		}
  		if(ctlr->chipid == 0){
  			sdioinit();
@@ -630,7 +661,19 @@ index 7a42469..d323b67 100644
 +		poperror();
  		kproc("wifireader", rproc, edev);
  		kproc("wifitimer", lproc, edev);
++		tries = 0;
++		while(waserror()){	/* the same for its settings, but its program runs now */
++			if(tries < 3)
++				warning("The Wi-Fi chip did not take its settings, one more try");
++			tsleep(&up->sleep, return0, nil, tries++ < 3 ? 500 : 5000);
++		}
  		if(ctlr->regufile)
+ 			reguload(ctlr, ctlr->regufile);
+ 		wlinit(edev, ctlr);
++		poperror();
+ 		ctlr->edev = edev;
+ 	}
+ 	qunlock(&ctlr->alock);
 diff --git a/addon/wlan/p9arch.cpp b/addon/wlan/p9arch.cpp
 index cbcf4bb..9f28d30 100644
 --- a/addon/wlan/p9arch.cpp
@@ -1013,27 +1056,30 @@ index ffd6f30..4a0ad04 100644
  	config->ssid = head;
  	wpa_config_debug_dump_networks(config);
 diff --git a/addon/wlan/hostap/wpa_supplicant/main_circle.cpp b/addon/wlan/hostap/wpa_supplicant/main_circle.cpp
-index 5543370..f0736a0 100644
+index 5543370..3c501da 100644
 --- a/addon/wlan/hostap/wpa_supplicant/main_circle.cpp
 +++ b/addon/wlan/hostap/wpa_supplicant/main_circle.cpp
-@@ -20,6 +20,8 @@ extern "C" {
+@@ -20,6 +20,10 @@ extern "C" {
  
  #include "common.h"
  #include "wpa_supplicant_i.h"
 +#include "config.h"
 +#include "bss.h"
++#include "common/ieee802_11_defs.h"
++#include "rsn_supp/wpa.h"
  
  }
  
-@@ -34,6 +36,40 @@ int wpa_supplicant_is_connected (void)
+@@ -34,6 +38,50 @@ int wpa_supplicant_is_connected (void)
  	return global->ifaces->wpa_state == WPA_COMPLETED;
  }
  
 +// What a status line wants to know: the state in words, and if it has a network, on which frequency (MHz) and how loud (dBm).
-+// failures: how often in a row the network has refused the password. seen: there is a network with this name
-+const char *wpa_supplicant_status (int *freq, int *level, int *failures, int *seen)
++// failures: how often in a row the network has refused the password. seen: there is a network with this name.
++// wpa2: and one of this name has WPA2 with a password
++const char *wpa_supplicant_status (int *freq, int *level, int *failures, int *seen, int *wpa2)
 +{
-+	*freq = *level = *failures = *seen = 0;
++	*freq = *level = *failures = *seen = *wpa2 = 0;
 +	if (   global == NULL
 +	    || global->ifaces == NULL)
 +		return "OFF";
@@ -1056,7 +1102,16 @@ index 5543370..f0736a0 100644
 +		{
 +			if (   bss->ssid_len == ssid->ssid_len
 +			    && os_memcmp (bss->ssid, ssid->ssid, bss->ssid_len) == 0)
++			{
 +				*seen = 1;
++
++				struct wpa_ie_data data;
++				const u8 *rsn = wpa_bss_get_ie (bss, WLAN_EID_RSN);
++				if (   rsn != NULL
++				    && wpa_parse_wpa_ie (rsn, 2 + rsn[1], &data) == 0
++				    && (data.key_mgmt & WPA_KEY_MGMT_PSK))
++					*wpa2 = 1;
++			}
 +		}
 +	}
 +

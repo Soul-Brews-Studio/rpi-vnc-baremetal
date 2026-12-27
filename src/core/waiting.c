@@ -14,13 +14,12 @@ static bool no_wifi(struct waiting *w, const struct settings *s, const struct si
         [WIFI_STARTS] = { "Starting the Wi-Fi", "", "", NO_TROUBLE },
         [WIFI_NO_FILES] = { "The files for the Wi-Fi are missing", "The folder \"firmware\" on the SD card cannot be read",
                             "Write the image to the card again", STUCK },
-        [WIFI_NO_CHIP] = { "The Wi-Fi does not start", "The Wi-Fi chip of this Pi does not answer",
-                           "Take the power away for some seconds, and start again", STUCK },
+        [WIFI_NO_CHIP] = { "The Wi-Fi chip does not answer", "It is a part of this Pi. If this message stays, take the power away for some "
+                           "seconds, and start again", "If that does not help, write the image to the card again", AGAIN },
         [WIFI_LOOKS] = { "Looking for the Wi-Fi network", "", "", NO_TROUBLE },
         [WIFI_NOT_THERE] = { "The Wi-Fi network is not there", "Is it switched on, and near enough? Its name in vnc.txt has to be exact, "
                              "with capital and small letters", "This version looks at 2.4 GHz only", AGAIN },
-        [WIFI_NOT_WPA2] = { "This Wi-Fi network has no WPA2", "This version joins only networks with a WPA2 password, or with WPA2 and WPA3",
-                            "", AGAIN },
+        [WIFI_NOT_WPA2] = { "This Wi-Fi network has no WPA2", "This version joins only networks with a WPA2 password", "", AGAIN },
         [WIFI_JOINS] = { "Joining the Wi-Fi network", "", "", NO_TROUBLE },
         [WIFI_REFUSED] = { "The Wi-Fi network refuses this Pi", "The usual reason is a wrong password. Put the SD card into a computer, "
                            "correct wifi_password in vnc.txt, and start again", "", AGAIN },

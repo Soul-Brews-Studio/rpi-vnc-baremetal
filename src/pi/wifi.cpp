@@ -13,13 +13,15 @@
 
 extern "C" int pbkdf2_sha1(const char *passphrase, const u8 *ssid, size_t ssid_len, int iterations, u8 *buf, size_t buflen);
 extern "C" int wpa_driver_circle_knows_country(const char *two_letters);
-const char *wpa_supplicant_status(int *freq, int *level, int *failures, int *seen);
+extern "C" int ether4330silent;                                 // the chip has worked, and does not answer any more
+const char *wpa_supplicant_status(int *freq, int *level, int *failures, int *seen, int *wpa2);
 
 #define FIRMWARE "SD:/firmware/"                               // the program of the chip: on the card beside ours, and not in it
 
 static struct settings conf;
 static enum wifi state = WIFI_STARTS;
 static bool joins;                                             // wpa_supplicant works
+static uint32_t began;
 
 static bool has_files(void)
 {
@@ -73,6 +75,7 @@ public:
             return;
         }
         auto chip = new CBcm4343Device(FIRMWARE);
+        // It tries this again and again, until the chip works
         if (!chip->Initialize() || !net_use(NetDeviceTypeWLAN)) {
             state = WIFI_NO_CHIP;
             return;
@@ -89,6 +92,7 @@ bool wifi_country(const char *two_letters) { return wpa_driver_circle_knows_coun
 void wifi_start(const struct settings *s)
 {
     conf = *s;
+    began = now();
     if (*conf.wifi) new Air;
 }
 
@@ -96,9 +100,13 @@ enum wifi wifi_state(void)
 {
     static bool looks;                                         // for the network
     static uint32_t since;
-    if (!joins) return state;
-    int mhz, dbm, refused, seen;
-    const char *s = wpa_supplicant_status(&mhz, &dbm, &refused, &seen);
+    if (!joins) return state == WIFI_STARTS && now() - began > 10000 ? state = WIFI_NO_CHIP : state;
+    if (ether4330silent) {
+        looks = false;
+        return state = WIFI_NO_CHIP;
+    }
+    int mhz, dbm, refused, seen, wpa2;
+    const char *s = wpa_supplicant_status(&mhz, &dbm, &refused, &seen, &wpa2);
     if (!strcmp(s, "COMPLETED")) {
         looks = false;
         if (state != WIFI_JOINED) say("Wi-Fi: joined, %d MHz, %d dBm", mhz, dbm);
@@ -111,5 +119,6 @@ enum wifi wifi_state(void)
     }
     if (!looks) looks = true, since = now();
     if (state != WIFI_NOT_THERE && state != WIFI_NOT_WPA2 && now() - since < 12000) return state = WIFI_LOOKS;
+    if (wpa2) return state = WIFI_LOOKS;                       // it is there now, or was a moment ago: it gets joined next, or forgotten
     return state = seen ? WIFI_NOT_WPA2 : WIFI_NOT_THERE;
 }

@@ -18,7 +18,11 @@ void let_others(unsigned ms = 0);                                          // wo
 
 // ---- art.S: the pictures behind the window, made by tools/make-art.py
 
+#ifdef WIFI
+extern "C" const uint8_t art_alone[], art_end[];
+#else
 extern "C" const uint8_t art_cable[], art_look[], art_connect[], art_end[];
+#endif
 
 // ---- screen.cpp: the monitor
 

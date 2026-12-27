@@ -23,7 +23,11 @@ card "$kernel"
 card cmdline.txt 2> /dev/null || : > cmdline.txt                # and without this one: a card may be older than it
 IFS= read -r -d '' options < cmdline.txt || true                # with the end of its line, if it has one
 if [ "$board" = pi3a ]; then                                    # its one USB port has a hub in it; the program reads the card itself
-  air=()
+  # The chip takes only the three files that tools/Dockerfile downloads, as the driver sends them: the settings without their comments,
+  # the third one with zeros up to a multiple of 8 bytes
+  air=(-global bcm43455.firmware-sha256=3075cb0bdc4b28ed4f08e01b1a216d0ebc70f4022d9d3272a4a43b3c90456e60
+       -global bcm43455.settings-sha256=a8215ebb905b4d1ed5cb3cfbdaa74b2591e8b65e3db838fed0c63f5226e61d80
+       -global bcm43455.clm-sha256=1aa685e0b68b0798bcb4ad0f5a5bafc4d352d4036291ad9259f8ef330666e5ad)
   for a in "${@:2}"; do air+=(-global "bcm43455.$a"); done
   exec qemu-system-aarch64 -M raspi3ap -kernel "$kernel" -append "$options" -drive if=sd,format=raw,file=card.img \
     -global bcm2835-fb.xres="${1%x*}" -global bcm2835-fb.yres="${1#*x}" \

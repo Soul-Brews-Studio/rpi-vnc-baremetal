@@ -94,17 +94,18 @@ static bool starting;                                          // the first seco
 
 static const struct canvas *wall(int step, bool trouble)       // a picture for what goes on
 {
-    static const struct { const uint8_t *at, *end; } art[] = { { art_cable, art_look }, { art_look, art_connect }, { art_connect, art_end } };
-    static struct canvas ready[3];
 #ifdef WIFI
-    const int i = step == 3 ? 2 : 1;                           // the first one shows a network cable
+    static const struct { const uint8_t *at, *end; } art[] = { { art_alone, art_end } };       // the others show a network port, or a cable
+    const int i = 0;
 #else
+    static const struct { const uint8_t *at, *end; } art[] = { { art_cable, art_look }, { art_look, art_connect }, { art_connect, art_end } };
     const int i = step == 3 ? 2 : step == 0 && trouble ? 0 : 1;
 #endif
+    static struct canvas ready[sizeof art / sizeof *art];
     struct canvas *c = &ready[i];
     static uint32_t *room;                                     // for all of them at once: then the memory in use does not grow later
     const size_t pixels = (size_t)screen.w * screen.h;
-    if (!room) room = (uint32_t *)malloc(3 * pixels * sizeof *room);
+    if (!room) room = (uint32_t *)malloc(sizeof art / sizeof *art * pixels * sizeof *room);
     if (!c->w) {                                               // each is unpacked once, when it is needed
         *c = { room ? room + i * pixels : NULL, screen.w, screen.h };
         if (c->px && !paint_picture(c, art[i].at, art[i].end - art[i].at)) c->px = NULL;
@@ -292,8 +293,8 @@ static void stay_connected(void)                               // until it is ov
 static void look(void)                                         // at the network port, and says what has changed
 {
 #ifdef WIFI
-    static const char *const words[] = { "starts", "has no files on the card", "does not start", "looks for it", "is not there", "has no WPA2",
-                                         "joins", "refuses us", "joined" };
+    static const char *const words[] = { "starts", "has no files on the card", "its chip does not answer", "looks for it", "is not there",
+                                         "has no WPA2", "joins", "refuses us", "joined" };
     static struct network old = { WIFI_STARTS, false, "?" };
     network = net_state();
     if (*conf.wifi && (network.wifi != old.wifi || strcmp(network.address, old.address)))

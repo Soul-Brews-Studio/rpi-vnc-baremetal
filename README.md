@@ -1,21 +1,22 @@
 # rpi-vnc-baremetal
 
 A Raspberry Pi 4, or a Raspberry Pi 3 Model A+, that shows the screen of another computer, and nothing else. There is no Linux on it, and no
-other operating system: one program of about 3 MB, most of it pictures of a cat, drives the network, the monitor and the USB ports itself.
+other operating system: one program of 2 or 3 MB, most of it pictures of a cat, drives the network, the monitor and the USB ports itself.
 
 ![The remote screen on the emulated Pi, with a panel for CPU, memory and network](https://raw.githubusercontent.com/wiki/Soul-Brews-Studio/rpi-vnc-baremetal/proof/panel.png)
 
 **It has only run on an emulated Raspberry Pi 4 Model B and an emulated Raspberry Pi 3 Model A+ (QEMU).** Nobody has tried it on a real one
 yet, neither on a Pi 4 nor on an A+, and nobody has reviewed the code independently. The Wi-Fi chip in the emulator is a model that we wrote
-ourselves: that the real one works with this program is not shown. [What was tested, with pictures and logs](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-was-tested)
+ourselves: that the real one works with this program is not shown. When commands on their way to the chip get lost, the program tries again, as
+long as it takes; how often that happens on a real board is not known. [What was tested, with pictures and logs](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-was-tested)
 
 | | this one | [rpi-vnc-boot](https://github.com/Soul-Brews-Studio/rpi-vnc-boot) |
 |---|---|---|
 | Under the viewer | nothing: [Circle](https://github.com/rsta2/circle), a C++ library, is part of the program | Raspberry Pi OS Lite, 64 bit |
 | Remote picture in the emulator (Pi 4), without the time of the firmware | 2 to 6 seconds; Pi 3 A+, which has to join a Wi-Fi network first: 7 to 13 | 31 to 40 seconds |
-| Image, compressed | 4.8 MB, for both boards; there is no download, `just build` makes it | 624 MB |
+| Image, compressed | 5.5 MB with xz, for both boards; there is no download, `just build` makes it | 624 MB |
 | Models | Pi 4 Model B, Pi 3 Model A+; one card for both | Pi 3 and 4 emulated; the base image supports more |
-| Network | Pi 4: cable. Pi 3 A+: Wi-Fi, WPA2 at 2.4 GHz | cable or Wi-Fi |
+| Network | Pi 4: cable. Pi 3 A+: Wi-Fi, WPA2 with a password at 2.4 GHz; not tried: networks with WPA2 and WPA3 together | cable or Wi-Fi |
 | Encryption (TLS), SSH | no | yes |
 
 A real Pi runs its own firmware before our program starts. How long that takes was not measured.

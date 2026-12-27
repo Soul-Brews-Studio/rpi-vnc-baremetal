@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory for a Pi 4, twice as long for an A+.
+"""Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory for a Pi 4, three times as long for an A+.
 
   ./prove            everything: first the start times with one Pi alone, then the other cases, seven Pis side by side
   ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late
@@ -84,6 +84,14 @@ for c in json.load(sys.stdin):
     if "error" in json.loads(line): sys.exit(line)"""], input=json.dumps([("qmp_capabilities", {}), *commands]), text=True, capture_output=True)
         if r.returncode:
             raise RuntimeError(f"QEMU: {r.stderr.strip()}")
+
+    def qemu_get(self, name):                                  # a property of the emulated Wi-Fi chip
+        return json.loads(subprocess.run(["docker", "exec", "-i", self.name, "/usr/bin/python3", "-I", "-c", """import json, socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect("/pi/qmp.sock"); f = s.makefile("rw"); f.readline()
+for c in ("qmp_capabilities", {}), ("qom-get", {"path": "/machine/soc/wlan", "property": sys.argv[1]}):
+    f.write(json.dumps({"execute": c[0], "arguments": c[1]}) + "\\n"); f.flush(); line = "{}"
+    while "return" not in json.loads(line): line = f.readline() or sys.exit("it has ended")
+print(line)""", name], text=True, capture_output=True, check=True).stdout)["return"]
 
     def same(self):                                            # the Pi's screen against the picture of the server
         r = subprocess.run([LAB / "run", "check"], env=self.env, text=True, capture_output=True)
@@ -695,6 +703,7 @@ def wifi(pi):
     time.sleep(1)
     pi.message("gone", "The Wi-Fi network is not there", "the network is switched off while the picture is shown")
     pi.back("it is switched on again", lambda: pi.run("wifi", "up=on"), 90)
+    pi.say(pi.count("has no WPA2") == 0, f"a network with WPA2 comes back: {pi.count('has no WPA2')} times a word about \"no WPA2\"")
 
     pi.again("wifi = cat lab", "wifi_password = cold paws")
     pi.run("power", "on")
@@ -746,6 +755,40 @@ def wifi(pi):
     good, pixels = pi.same()
     pi.say(all(looks) and good, f"5 of 1000 commands for the chip get lost: {looks.count(True)} of 10 pictures arrive; without that: {pixels}; "
            f"{len(pi.pictures())} connection{'s' * (len(pi.pictures()) != 1)}")
+
+    noise(1000)
+    says("The Wi-Fi chip does not answer", 60)
+    time.sleep(1)
+    pi.message("chip-silent", "The Wi-Fi chip does not answer", "the chip stops answering while the picture is shown")
+    pi.back("the chip answers again", lambda: noise(0), 90)
+
+    pi.run("power", "off")
+    pi.run("power", "on", "noise=1000")
+    says("The Wi-Fi chip does not answer")
+    time.sleep(1)
+    pi.message("no-chip", "The Wi-Fi chip does not answer", "the chip does not answer from the start")
+    pi.back("then it answers, without a new start", lambda: noise(0))
+    times = []
+    for lost in 1, 2, 5, 5, 10, 20:
+        pi.run("power", "off")
+        pi.run("power", "on", f"noise={lost}")
+        pi.wait(f"picture with {lost} of 1000 commands lost", "PICTURE on the screen", 180)
+        times.append(pi.pictures()[0])
+    pi.say(True, f"1, 2, 5, 5, 10 and 20 of 1000 commands for the chip get lost from the start: the remote picture after {', '.join(times)} s")
+
+    for file in "brcmfmac43455-sdio.bin", "brcmfmac43455-sdio.txt", "brcmfmac43455-sdio.clm_blob":
+        at = 'd.rindex(b"=") + 1' if file.endswith("txt") else "len(d) // 2"               # not in a comment: the chip never sees those
+        pi.run("power", "off")
+        pi.exec(f"""cd /pi && mcopy -n -o -i card.img@@4M ::firmware/{file} good && /usr/bin/python3 -I -c '
+d = bytearray(open("good", "rb").read()); d[{at}] ^= 1; open("bad", "wb").write(d)' && mcopy -o -i card.img@@4M bad ::firmware/{file}""")
+        pi.run("power", "on")
+        says("The Wi-Fi chip does not answer")
+        time.sleep(1)
+        end, fault = time.time() + 15, ""                      # it is forgotten when the next try begins
+        while "SHA-256" not in fault and time.time() < end:
+            fault = pi.qemu_get("fault")
+        pi.say("SHA-256" in fault and not pi.pictures(), f"one wrong bit in {file}: the chip refuses it, the screen says that it does not answer")
+        pi.exec(f"cd /pi && mcopy -o -i card.img@@4M good ::firmware/{file}")
 
     pi.again("wifi_password = " + subprocess.run([sys.executable, "-I", "-c", "import hashlib; print(hashlib.pbkdf2_hmac('sha1', b'warm paws', b'cat lab', 4096, 32).hex())"],
                                                 text=True, capture_output=True).stdout.strip())

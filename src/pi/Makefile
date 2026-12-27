@@ -5,11 +5,13 @@ PI = art main net screen usb view
 INFLATE = adler32 inffast inflate inftrees zutil
 
 RASPPI = 4
+ART = cable.art look.art connect.art
 -include $(CIRCLEHOME)/Config.mk
 ifeq ($(strip $(RASPPI)), 3)
 TARGET = kernel8-rpi3
 DEFINE += -DWIFI
 PI += wifi
+ART = alone.art
 WLANLIBS = $(addprefix $(CIRCLEHOME)/addon/, wlan/hostap/wpa_supplicant/libwpa_supplicant.a wlan/libwlan.a fatfs/libfatfs.a SDCard/libsdcard.a)
 endif
 
@@ -25,7 +27,6 @@ include $(CIRCLEHOME)/Rules.mk
 -include $(DEPS)
 
 # The pictures: from JPEG to what src/core/paint.c reads
-ART = cable.art look.art connect.art
 art.o: EXTRAINCLUDE += -I .
 art.o: $(ART)
 %.art: $(LAB)/src/art/%.jpg $(LAB)/tools/make-art.py

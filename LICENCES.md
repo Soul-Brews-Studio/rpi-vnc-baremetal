@@ -16,16 +16,23 @@ This is not a product of Raspberry Pi Ltd and is not endorsed by them; "Raspberr
 | FatFs and the driver of the SD card, only in `kernel8-rpi3.img` | FatFs: its own, like BSD-1-Clause; the driver: MIT, a part of it GPL version 2. `LICENCE-wifi.txt` on the card | Circle's `addon/fatfs` and `addon/SDCard` |
 | zlib 1.4, in both files: unpacks the pictures | zlib | https://github.com/madler/zlib/releases/tag/v1.4 |
 | the letters on the monitor, in both files: Inter 4.1, regular and semibold | SIL Open Font License 1.1 | https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/blob/main/src/core/shapes.c; https://github.com/rsms/inter; the whole text of it: `LICENCE-font.txt` on the card |
-| the pictures of the kitten, in both files | GPL-3.0-or-later, as far as anybody can own them: they are AI-generated | https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/tree/main/src/art |
+| the pictures of the kitten, in both files | GPL-3.0-or-later, as far as anybody can own them: they are AI-generated (`alone.jpg` is `look.jpg` without the board) | https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/tree/main/src/art |
 | the keyboard layouts, in both files: xkeyboard-config, as libxkbcommon reads it | MIT and similar | https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/blob/main/src/core/keymaps.c; the whole texts: `LICENCE-keymaps.txt` on the card |
 | libgcc of Arm's GNU toolchain 15.2, in both files | GPL-3.0 with the GCC Runtime Library Exception | https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads |
 | `start4.elf`, `fixup4.dat`: the firmware of the Raspberry Pi 4; `bootcode.bin`, `start.elf`, `fixup.dat`: that of the Raspberry Pi 3; all unchanged | `LICENCE.broadcom` on the card: only for use with a Raspberry Pi | https://github.com/raspberrypi/firmware at `0641c5bf25d185d5bf25d8dcafd1da6dc8fdbf68` |
 | `bcm2711-rpi-4-b.dtb`: the description of the hardware | GPL-2.0, `COPYING.linux` on the card | https://github.com/raspberrypi/linux at `2fa00bc2d0ecd77c12620f13dbc38aa27a42cf87` (which `extra/git_hash` in the firmware's repository names) |
 | `firmware/brcmfmac43455-sdio.*`: the program of the Wi-Fi chip, unchanged | `firmware/LICENCE.cypress` on the card: only for use with this maker's chips, and nobody may take it apart | https://github.com/RPi-Distro/firmware-nonfree at `c9d3ae6584ab79d19a4f94ccf701e888f9f87a53` |
 
-**One question is open** about `kernel8-rpi3.img`, and needs an answer before anybody publishes it or a card with it: the Wi-Fi driver from
-Plan 9. "Version 2" alone does not go together with version 3. The historical editions of Plan 9 are under the MIT licence since 2021 (Plan 9
-Foundation), but whether that covers this driver was not found out.
+**Before anybody publishes `kernel8-rpi3.img`, or a card with it, one question needs an answer.** Our program and Circle as a whole are under
+version 3 of the GPL, and "version 2" alone does not go together with version 3. Two parts that only this file has say version 2, without
+"or later":
+
+- The Wi-Fi driver from Plan 9. The historical editions of Plan 9 are under the MIT licence since 2021 (Plan 9 Foundation), but whether that
+  covers this driver was not found out.
+- The driver of the SD card, `addon/SDCard/sdhost.cpp`, (C) Raspberry Pi (Trading) Ltd. Nobody has asked them. Without it this program could
+  read neither `vnc.txt` nor the files of the Wi-Fi chip.
+
+The files of Circle that the list below has under "GPL version 2" raise the same question. Most of them are in `kernel8-rpi4.img`, too.
 
 The changes of the Wi-Fi driver and of wpa_supplicant in `patches/pi3/wlan.patch`, some lines of `src/pi/wifi.cpp`, and the emulated Wi-Fi chip in
 `tools/qemu/` are from our other project rpi-flow-baremetal, its commit `72bb23f`.
