@@ -26,7 +26,7 @@ The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embed
 
 ## Measured
 
-27 December 2026, headless Chrome 156 on a Ryzen with 16 threads and a load of 40 to 45 from other work, 1280x720, three runs (`try.mjs`):
+27 December 2026, headless Chrome 156 on a Core i5-12600K (16 threads) with a load of 40 to 45 from other work, 1280x720, three runs (`try.mjs`):
 
 - 18 MB to load; first picture (the start screen) 1.8 to 2.7 s after the click
 - first picture of the demo computer 42 to 48 s after the click; with `?size=800x450`, in two earlier runs, 29 and 31 s
