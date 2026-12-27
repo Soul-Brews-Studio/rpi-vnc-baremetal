@@ -94,6 +94,18 @@ static void text_(void)
         if (n < 300 || n > 9000 || r.x < 100 || r.y < 100 || r.x + r.w > 201 || r.y + r.h > 201) empty++, printf("icon %d: %ld\n", icon, n);
     }
     check("icons that are empty or larger than they should be", empty, 0, 0);
+    // Each icon is the one that its name says: a place that only it covers, and one that it leaves free
+    static const struct { enum icon icon; int x, y, free_x, free_y; } look[] = {
+        { ICON_PLUG, 50, 95, 10, 50 }, { ICON_PIN, 50, 15, 50, 38 }, { ICON_FIND, 85, 85, 42, 42 }, { ICON_SCREEN, 11, 40, 50, 45 },
+        { ICON_CHECK, 43, 65, 50, 20 }, { ICON_CROSS, 50, 50, 50, 20 },
+    };
+    int wrong = 0;
+    for (int i = 0; i < 6; i++) {
+        clear(0);
+        paint_icon(&c, look[i].icon, 100, 100, 100, 0xffffff, 256);
+        wrong += at(100 + look[i].x, 100 + look[i].y) != 0xffffff || at(100 + look[i].free_x, 100 + look[i].free_y);
+    }
+    check("icons that are not what their name says", wrong, 0, 0);
     clear(0xffffff);
     paint_cat(&c, 100, 20, 250);
     long dark = 0;
