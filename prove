@@ -574,10 +574,13 @@ def faults(pi):                                                # the rest of the
     again(keyboard, lambda: (add("usb-hub", "hub", "1.4", **{"port-power": True}), add("usb-kbd", "inner", "1.4.1")))
     mouse = lambda port: again(r"\(mouse\)", lambda: add("usb-mouse", f"mouse{port}", f"1.4.{port}"), 3)
     time.sleep(0.5)                                             # until the Pi's own hub has said all about the new one
-    for port, what, *how in ((2, "its own supply was gone", 0, 0, 1), (3, "too much current, over before the Pi has answered", 0, 2, 2),
-                             (4, "the same, said by one socket", 4, 0x109, 9)):     # what is plugged in there makes the hub say something
+    pull = lambda port: pi.qemu(("device_del", {"id": f"mouse{port}"}))
+    for do, port, what, *how in ((mouse, 2, "its own supply was gone", 0, 0, 1), (mouse, 3, "too much current, over before the Pi has answered", 0, 2, 2),
+                                 (mouse, 4, "the same, said by one socket", 4, 0x109, 9),       # what is plugged in there makes the hub say something
+                                 (pull, 3, "too much current, and the second answer is lost", 0, 0, 2, "lost"),
+                                 (pull, 4, "the same, said by one socket", 4, 0x100, 9, "lost")):
         here = pi.count(keyboard)
-        good = again("Keyboard is gone", lambda: pi.fault(lambda: mouse(port), "power", *how)) and comes(keyboard, here) and pi.count("rpi-vnc-baremetal on a") == 1
+        good = again("Keyboard is gone", lambda: pi.fault(lambda: do(port), "power", *how)) and comes(keyboard, here) and pi.count("rpi-vnc-baremetal on a") == 1
         pi.say(good, f"a hub has switched its sockets off ({what}): the keyboard in it {'works again' if good else 'stays dead'}")
 
     pi.run("unplug", "tablet")
@@ -586,7 +589,8 @@ def faults(pi):                                                # the rest of the
     at, = pi.fault(tablet, "edge", n)
     pi.say(at >> 16 == at + n - 1 >> 16, f"{n} bytes for the USB controller, where the next 64 KB of memory begin: they are at {at:#x} to {at + n - 1:#x}")
 
-    mouse(5), mouse(6)
+    for port in 3, 4, 5, 6:
+        mouse(port)
     at, = pi.fault(lambda: mouse(7), "contexts")
     across = [f"{a:#x}" for a in at if a % 4096 > 4096 - 1024]
     pi.say(not across, f"{len(at)} devices: {len(across)} of the controller's notes about them lie across two pages {' '.join(across)}".strip())
