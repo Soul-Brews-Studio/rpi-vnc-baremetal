@@ -125,6 +125,13 @@ static void resolution(const struct line *l)
         l->s->width = w, l->s->height = h;
 }
 
+static void rotate(const struct line *l)
+{
+    int degrees;
+    if (*l->value && (!number(l->value, 0, 270, &degrees) || degrees % 90)) wrong(l->s, l->number, "rotate is 0, 90, 180 or 270");
+    else if (*l->value) l->s->rotate = degrees;
+}
+
 #ifdef WIFI
 static void wifi_password(const struct line *l)
 {
@@ -160,6 +167,7 @@ static void set(const struct line *l)
     else if (is(l, "gateway")) address(l, s->gateway);
     else if (is(l, "dns")) address(l, s->dns);
     else if (is(l, "resolution")) resolution(l);
+    else if (is(l, "rotate")) rotate(l);
     else if (is(l, "keyboard")) words(l, s->keyboard, sizeof s->keyboard);
     else if (is(l, "stats")) yes_or_no(l, &s->stats);
     else if (is(l, "desktop")) yes_or_no(l, &s->desktop);
@@ -248,7 +256,7 @@ static void finish_wifi(struct settings *s)
 
 void settings_read(struct settings *s, const char *file, size_t size)
 {
-    *s = (struct settings){ .server = "find", .port = 5900, .keyboard = "us" };
+    *s = (struct settings){ .server = "find", .port = 5900, .rotate = -1, .keyboard = "us" };
     if (!file) {
         text(s->error, sizeof s->error, "There is no vnc.txt on the SD card");
         return;

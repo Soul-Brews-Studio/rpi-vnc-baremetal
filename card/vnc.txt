@@ -36,6 +36,10 @@ dns =
 # Empty: the monitor's own choice, at most 1920x1080. Or like 1280x720.
 resolution =
 
+# For a monitor that stands on its side or upside down: turn the picture to the right by 90, 180 or 270 degrees.
+# Empty: only a monitor that is higher than wide is turned, by 90.
+rotate =
+
 # Keyboard layout: us, gb, de ... or two of them, like us,th (Alt+Shift changes)
 keyboard = us
 

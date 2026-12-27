@@ -100,6 +100,10 @@ The monitor shows a message until the picture is there.
 Alt+Shift changes between them; where the right Alt key is AltGr, use the left one. Everything else goes to the other computer, unless
 `view_only = yes`.
 
+**The monitor:** HDMI, or DVI with a plain adapter. If it is higher than wide, the picture on it is turned; `rotate` in `vnc.txt` turns it
+another way. The first official Touch Display (800x480, on the flat DSI cable) gets its picture from the Pi's firmware, so it should show it,
+but this version does not read its touch, and nobody has tried it. The newer Touch Display 2 stays black: there is no driver for it here.
+
 **The desktop:** Ctrl+Alt+D goes from the remote screen to the desktop of Cat Lab OS; the connection stays, and "Show it" goes back at once.
 It has windows, a dock and a menu for the mouse, and the first icon tells about the cable (Pi 4) or the Wi-Fi (Pi 3 A+); Tab, arrows, Enter
 and Esc work, too. Nothing that you do there reaches the other computer. With `desktop = yes` the desktop stays after the start until you

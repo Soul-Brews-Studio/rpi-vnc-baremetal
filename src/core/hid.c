@@ -276,6 +276,7 @@ bool hid_read(const struct hid_pointer *h, const uint8_t *report, size_t n, stru
     // A finger that has gone is nowhere. A pen hovers before it touches, and may say 0, 0 when it goes away. There is a bit for
     // that, "In Range", but some tablets use it the other way round.
     bool gone = h->touch.bits && !touch && (h->kind == HID_FINGER || (!x && !y));
+    if (h->kind == HID_FINGER) turn_place(m->turn, &x, &end_x, &y, &end_y);
     if (has_x && has_y && !gone) mouse_placed(m, x, end_x, y, end_y, buttons, wheel, sideways);
     else mouse_moved(m, 0, 0, buttons, wheel, sideways);
     return true;

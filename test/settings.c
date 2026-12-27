@@ -64,6 +64,7 @@ static const char *describe(const struct settings *s)          // only what is n
     if (strcmp(dotted(s->gateway), "0.0.0.0")) SAY("gateway=%s ", dotted(s->gateway));
     if (strcmp(dotted(s->dns), "0.0.0.0")) SAY("dns=%s ", dotted(s->dns));
     if (s->width || s->height) SAY("resolution=%dx%d ", s->width, s->height);
+    if (s->rotate != -1) SAY("rotate=%d ", s->rotate);
     if (strcmp(s->keyboard, "us")) SAY("keyboard=%s ", s->keyboard);
 #ifdef WIFI
     if (*s->wifi || *s->wifi_password || *s->wifi_country) SAY("wifi=%s/%s/%s ", s->wifi, s->wifi_password, s->wifi_country);
@@ -113,7 +114,7 @@ static const char *card(size_t *size)                          // ../card/vnc.tx
 static void files(void)
 {
     static const char *const names[] = { "server", "port", "user", "password", "view_only", "address", "gateway", "dns",
-                                         "resolution", "keyboard", "stats", "desktop" };
+                                         "resolution", "rotate", "keyboard", "stats", "desktop" };
     static char got[300], windows[20000];
     struct settings s;
     size_t size, n = 0;
@@ -136,7 +137,7 @@ static void files(void)
 
     TRY("the file on the card of the Linux version, without its comments",
         "server = find\nport = 5900\nuser =\npassword =\nview_only = no\nwifi =\nwifi_password =\nwifi_country =\n"
-        "address = dhcp\ngateway =\ndns =\nresolution =\nkeyboard = us\nstats = no\nstart =\n", "");
+        "address = dhcp\ngateway =\ndns =\nresolution =\nrotate =\nkeyboard = us\nstats = no\nstart =\n", "");
     TRY("a file in which nothing is filled in",
         "server =\nport =\nuser =\npassword =\nview_only =\nwifi =\nwifi_password =\nwifi_country =\naddress =\ngateway =\n"
         "dns =\nresolution =\nkeyboard =\nstats =\nstart =\n", "");
@@ -201,6 +202,11 @@ static void mistakes(void)
     TRY("the largest", "port = 65535\n", "port=65535 ");
     refuse("resolution", "1080p|1920x|x1080|1920x1080@60|1920 x 1080|4294968216x4294968376", "resolution is like 1920x1080");
     refuse("resolution", "639x400|640x399|4097x2160|4096x2161|0x0|99999x99999", "resolution is between 640x400 and 4096x2160");
+    refuse("rotate", "45|360|-90|90 degrees|right|1e2|090.", "rotate is 0, 90, 180 or 270");
+    TRY("not turned, also if it is higher than wide", "rotate = 0", "rotate=0 ");
+    TRY("on its side", "rotate = 90", "rotate=90 ");
+    TRY("upside down", "rotate = 180", "rotate=180 ");
+    TRY("on its other side", "rotate=270", "rotate=270 ");
     TRY("the smallest resolution", "resolution = 640x400", "resolution=640x400 ");
     TRY("the largest", "resolution = 4096x2160", "resolution=4096x2160 ");
 }

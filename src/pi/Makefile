@@ -1,6 +1,6 @@
 # Makes kernel8-rpi4.img in the current directory. Called by ../../build, which says where everything is: LAB, CIRCLEHOME, ZLIB
 # With a Circle for the Raspberry Pi 3 it is kernel8-rpi3.img, with Wi-Fi instead of the Ethernet port.
-CORE = auth cat desk find hid keymaps keys mouse paint rfb scale settings shapes shell text waiting zrle
+CORE = auth cat desk find hid keymaps keys mouse paint rfb scale settings shapes shell text turn waiting zrle
 PI = art main net screen usb view
 INFLATE = adler32 inffast inflate inftrees zutil
 

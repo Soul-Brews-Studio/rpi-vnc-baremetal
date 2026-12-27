@@ -642,12 +642,15 @@ void view(const struct settings *s)
     }
 #endif
     picture = (uint32_t *)CMemorySystem::HeapAllocate((size_t)LARGEST * sizeof *picture, HEAP_ANY);
-    while (!picture || !screen_open(s->width, s->height)) {
+    while (!picture || !screen_open(s->width, s->height, s->rotate)) {
         say("monitor: there is no memory for the picture");
         let_others(10000);
     }
-    say("monitor: %dx%d", screen.w, screen.h);
+    char turned[40] = "";
+    if (screen_turned) text(turned, sizeof turned, ", turned by %d degrees", screen_turned);
+    say("monitor: %dx%d%s", screen.w, screen.h, turned);
     mouse_monitor(&mouse, screen.w, screen.h);
+    mouse.turn = screen_turned;
     shell_start(&shell, screen.w, screen.h);
     since = began = ms();
     net_start(&conf);                                          // with a mistake in wifi_country the radio stays off

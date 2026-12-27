@@ -293,12 +293,13 @@ def sizes(pi):
     good, pixels = pi.like(most=0)
     breaks = pi.count("ended after") - ended - 1                # one: the server before was stopped
     pi.say(good and breaks <= 0, f"the remote screen becomes smaller while it is shown: {pixels}; the connection broke {max(breaks, 0)} times")
-    for monitor in ("1920x1080", "1024x768"):
+    for monitor, picture, found in (("1920x1080", "1920x1080", ""), ("1024x768", "1024x768", ""), ("720x1280", "1280x720", ", turned by 90 degrees")):
         pi.run("power", "off")
         (pi.dir / "monitor").write_text(monitor)
-        pi.run("server", "start", monitor)
+        pi.run("server", "start", picture)
         pi.power_on(f"a monitor of {monitor}")
-        pi.say(f"monitor: {monitor}" in pi.log(), f"the program found out by itself: {re.findall('monitor: .*', pi.log())[0]}")
+        says = re.findall("monitor: .*", pi.log())[0].strip()
+        pi.say(says == f"monitor: {picture}{found}", f"the program found out by itself: {says}")
 
 
 def only_one(pi):

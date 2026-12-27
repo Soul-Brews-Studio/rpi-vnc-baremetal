@@ -153,9 +153,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE void power_on(int n) { new Main(n); }
 // ---- screen.cpp: the page shows this memory on a canvas, which wants red in the lowest byte
 
 struct canvas screen;
+int screen_turned;                                             // nobody turns this one
 static uint32_t *shown;
 
-bool screen_open(int w, int h)
+bool screen_open(int w, int h, int)
 {
     if (w < 1 || h < 1 || w > 1920 || h > 1080) w = 1280, h = 720;
     screen = { (uint32_t *)calloc((size_t)w * h, 4), w, h };
