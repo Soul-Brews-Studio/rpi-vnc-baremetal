@@ -87,7 +87,7 @@ static void text_(void)
     paint_text(&c, 390, 299, 200, false, 0xffffff, "MMM");
     check("text that does not fit", ink(NULL), 100, 20000);
     int empty = 0;
-    for (int icon = ICON_CAT; icon <= ICON_CROSS; icon++) {
+    for (int icon = ICON_PLUG; icon <= ICON_CROSS; icon++) {
         clear(0);
         paint_icon(&c, icon, 100, 100, 100, 0xffffff, 256);
         const long n = ink(&r);
@@ -95,9 +95,19 @@ static void text_(void)
     }
     check("icons that are empty or larger than they should be", empty, 0, 0);
     clear(0);
-    paint_icon(&c, ICON_CAT, 0, 0, 200, 0xffffff, 256);
-    check("the cat has eyes: there it is", at(66, 112) & 255, 0, 0);
-    check("... and between them", at(100, 112) & 255, 255, 255);
+    paint_cat(&c, 100, 20, 250);
+    const long cat = ink(&r);
+    check("the kitten covers", cat, 18000, 26000);
+    check("... it is as high as asked", r.h, 247, 251);
+    check("... and 3/5 as wide", r.w, 145, 151);
+    check("... the fur is that of the logo", at(175, 170), 0xebdfcf, 0xebdfcf);
+    int blue = 0;
+    for (int i = 0; i < c.w * c.h; i++) blue += px[i] == 0x05acf1 || px[i] == 0x04abf1;
+    check("... its eyes are blue", blue, 150, 1200);
+    clear(0);
+    paint_badge(&c, 50, 50, 100);
+    ink(&r);
+    check("the small square ends where it should", r.x == 50 && r.y == 50 && r.w == 100 && r.h == 100, 1, 1);
 }
 
 static size_t pack(uint8_t *to, size_t room, int w, int h)     // each row: red grows to the right, green down

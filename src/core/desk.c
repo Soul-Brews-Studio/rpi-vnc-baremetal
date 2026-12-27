@@ -31,11 +31,12 @@ static void middle(struct canvas *c, int x, int w, int y, int size, bool bold, u
 void desk_start(struct canvas *c, unsigned ms)
 {
     const struct size s = size_of(c);
-    const int cat = S(150), w = S(210), h = S(6) < 2 ? 2 : S(6), done = ms >= 5000 ? w : (int)(w * ms / 5000);
-    paint_box(c, (struct rect){ 0, 0, c->w, c->h }, 0, 0x0b0b0d, 0x0b0b0d, 256);
-    paint_icon(c, ICON_CAT, (c->w - cat) / 2, c->h / 2 - S(130), cat, 0xf5f5f7, 256);
-    const struct rect bar = { (c->w - w) / 2, c->h / 2 + S(84), w, h };
-    paint_box(c, bar, h / 2, 0x3a3a3e, 0x3a3a3e, 256);
+    const int cat = S(250), w = S(210), h = S(6) < 2 ? 2 : S(6), done = ms >= 5000 ? w : (int)(w * ms / 5000);
+    paint_box(c, (struct rect){ 0, 0, c->w, c->h }, 0, 0x0a1626, 0x0a1626, 256);
+    paint_cat(c, (c->w - cat * 3 / 5) / 2, c->h / 2 - S(200), cat);
+    middle(c, 0, c->w, c->h / 2 + S(98), S(30), true, 0xf5f5f7, "Cat Lab OS");
+    const struct rect bar = { (c->w - w) / 2, c->h / 2 + S(134), w, h };
+    paint_box(c, bar, h / 2, 0x2c3850, 0x2c3850, 256);
     if (done > h) paint_box(c, (struct rect){ bar.x, bar.y, done, h }, h / 2, 0xf5f5f7, 0xf5f5f7, 256);
 }
 
@@ -79,7 +80,7 @@ static void bar(struct canvas *c, const struct desk *d)
     const struct size s = size_of(c);
     const int h = S(30), y = S(20), size = S(14);
     paint_glass(c, (struct rect){ 0, 0, c->w, h }, 0, S(14), 0xffffff, 150);
-    paint_icon(c, ICON_CAT, S(16), S(5), S(20), INK, 256);
+    paint_badge(c, S(14), S(4), S(22));
     const int x = paint_text(c, S(46), y, size, true, INK, "Cat Lab OS");
     char t[48];
     text(t, sizeof t, "%u:%02u", d->seconds / 60, d->seconds % 60);
@@ -235,7 +236,7 @@ void desk_panel(struct canvas *c, const struct load *l)
     text(right[1], sizeof *right, "%u / %u MB", l->used, l->memory);
     text(right[2], sizeof *right, "%u.%02u MB/s", l->rate / 1000, l->rate / 10 % 100);
     paint_glass(c, r, S(16), S(16), 0x1c1c20, 200);
-    paint_icon(c, ICON_CAT, r.x + S(14), r.y + S(9), S(18), 0xf5f5f7, 256);
+    paint_badge(c, r.x + S(14), r.y + S(8), S(20));
     paint_text(c, r.x + S(38), r.y + S(23), S(13), true, 0xf5f5f7, "Cat Lab OS");
     for (int i = 0; i < 3; i++) {
         const int y = r.y + S(48) + i * S(31), x = r.x + S(14), w = r.w - 2 * S(14), h = S(5) < 2 ? 2 : S(5);

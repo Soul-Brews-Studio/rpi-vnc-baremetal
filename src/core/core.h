@@ -108,9 +108,13 @@ extern const struct shape shapes[];
 extern const int16_t shape_points[];
 extern const int shape_icons, letter_count[2];             // the first icon; how many characters each font has: regular, semibold
 extern const uint16_t letters[2][522][2];                  // each character and the number of its shape
-enum icon { ICON_CAT, ICON_PLUG, ICON_PIN, ICON_FIND, ICON_SCREEN, ICON_CHECK, ICON_CROSS };
+extern const int shape_cat, cat_shapes;                    // the kitten: its first shape, how many, and the color of each
+extern const uint32_t cat_colors[];
+enum icon { ICON_PLUG, ICON_PIN, ICON_FIND, ICON_SCREEN, ICON_CHECK, ICON_CROSS };
 
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha);
+void paint_cat(struct canvas *c, int x, int y, int high);       // the kitten, the logo of Cat Lab; its width is 3/5 of its height
+void paint_badge(struct canvas *c, int x, int y, int size);    // its head in a small square, for places where all of it would be too small
 int paint_width(const char *t, size_t n, int size, bool bold);                                     // of its first n bytes, in pixels
 int paint_text(struct canvas *c, int x, int y, int size, bool bold, uint32_t color, const char *t);        // y: where letters stand; returns the end
 void paint_box(struct canvas *c, struct rect r, int radius, uint32_t top, uint32_t bottom, int alpha);

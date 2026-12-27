@@ -133,7 +133,8 @@ static void *scratch(size_t bytes)
     return block ? memset(block, 0, bytes) : NULL;
 }
 
-static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha)     // x: in 1/256 of a pixel
+// x: in 1/256 of a pixel. end: the first row that stays as it is
+static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t color, int alpha, int end)
 {
     const int16_t *points = shape_points + shapes[number].at;
     if (!*points || size < 1 || size > 2000) return;
@@ -145,7 +146,7 @@ static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t
     outline(&m, points, size, (x & 255) - r.x * 256, -r.y * 256);
     for (int row = 0; row < m.h; row++) {
         const int to = y + r.y + row;
-        if (to < 0 || to >= c->h) continue;
+        if (to < 0 || to >= least(c->h, end)) continue;
         uint32_t *px = c->px + (size_t)to * c->w;
         const int32_t *cell = m.cell + (size_t)row * (m.w + 2);
         for (int i = 0, sum = 0; i < m.w; i++) {
@@ -158,7 +159,20 @@ static void shape(struct canvas *c, int number, int x, int y, int size, uint32_t
 
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
 {
-    shape(c, shape_icons + icon, x * 256, y, size, color, alpha);
+    shape(c, shape_icons + icon, x * 256, y, size, color, alpha, c->h);
+}
+
+static void cat(struct canvas *c, int x, int y, int high, int end)
+{
+    for (int i = 0; i < cat_shapes; i++) shape(c, shape_cat + i, x * 256, y, high, cat_colors[i], 256, end);
+}
+
+void paint_cat(struct canvas *c, int x, int y, int high) { cat(c, x, y, high, c->h); }
+
+void paint_badge(struct canvas *c, int x, int y, int size)
+{
+    paint_box(c, (struct rect){ x, y, size, size }, size * 23 / 100, 0xffffff, 0xf7dbe6, 256);
+    cat(c, x + size * 9 / 100, y + size * 10 / 100, size * 138 / 100, y + size);
 }
 
 // ---- text: UTF-8. There is a "?" for each character that the font does not have, and for each byte that belongs to no character
@@ -205,7 +219,7 @@ int paint_text(struct canvas *c, int x, int y, int size, bool bold, uint32_t col
     while (*t) {
         const int s = letter(next(&t), bold), left = at * size * 256 / 1000;
         if (x + (left >> 8) >= c->w) break;
-        shape(c, s, x * 256 + left, y, size, color, 256);
+        shape(c, s, x * 256 + left, y, size, color, 256, c->h);
         at += shapes[s].advance;
     }
     return x + at * size / 1000;
