@@ -5,6 +5,9 @@ program of about 600 KB drives the network port, the monitor and the USB ports i
 
 ![The remote screen on the emulated Pi, with a panel for CPU, memory and network](https://raw.githubusercontent.com/wiki/Soul-Brews-Studio/rpi-vnc-baremetal/proof/panel.png)
 
+**This is a lab experiment.** We made it to learn how a Raspberry Pi works without an operating system, and we share it so that others can learn
+from it, change it and pass it on. It stands on [Circle](https://github.com/rsta2/circle) by R. Stange: see [Credits](#credits).
+
 **It has only run on an emulated Raspberry Pi 4 Model B (QEMU).** Nobody has tried it on a real one yet, and nobody has reviewed the code
 independently. [What was tested, with pictures and logs](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-was-tested)
 
@@ -84,6 +87,17 @@ Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-bare
 [how a Pi 4 starts](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/How-a-Pi-4-starts),
 [why it is built this way](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/Why-it-is-built-this-way),
 [what we changed in Circle and QEMU](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/What-we-changed-in-Circle-and-QEMU).
+
+## Credits
+
+- **[Circle](https://github.com/rsta2/circle) by R. Stange (rsta2)** and its contributors: the C++ environment for programs without an operating
+  system on the Raspberry Pi. The start of the Pi, memory, interrupts, USB, Ethernet and TCP/IP in this project are Circle's work. Without it
+  this project would not exist. Thank you!
+- We use Circle 51.1.1 with changes of our own, which are in [patches/](patches/). If something does not work here, please tell us first, not
+  the author of Circle: it may be our mistake.
+- **[QEMU](https://www.qemu.org)**: the emulated Raspberry Pi that all our tests run on.
+
+Everything else that is in the image, with its licence: [LICENCES.md](LICENCES.md).
 
 ## Licence
 
