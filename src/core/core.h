@@ -44,6 +44,7 @@ struct settings {
     bool fixed;                     // a fixed address for this Pi, and not one from DHCP
     uint8_t address[4], mask[4], gateway[4], dns[4];       // gateway and dns: 0.0.0.0 when they are not given
     int width, height;              // of the monitor; 0: its own choice
+    int rotate;                     // the picture on it is turned to the right by 0, 90, 180 or 270 degrees; -1: by 90 if it is higher than wide
     char keyboard[64];              // "us", or two of them like "us,th"
     bool desktop;                   // the desktop stays until somebody asks for the picture
 #ifdef WIFI                         // the program for a Pi without a network port. Its other core files are the same
@@ -244,6 +245,14 @@ void desk_move(struct canvas *c, const struct canvas *still, const struct desk *
 struct rect desk_panel_place(const struct canvas *c);
 void desk_panel(struct canvas *c, const struct load *l);   // over what is there: draw that again first
 
+// ---- turn.c: a monitor on its side or upside down. turn: by how much the picture is turned to the right: 0, 90, 180 or 270 degrees
+
+struct rect turn_rect(struct rect r, int turn, int w, int h);      // where a part of the picture, which is w x h, lies on the monitor
+// The pixels of one row of the monitor, from its place x, y on: where the first one is in the picture, and how far it is to the next
+const uint32_t *turn_row(const struct canvas *picture, int turn, int x, int y, int *step);
+void turn_place(int turn, int *x, int *max_x, int *y, int *max_y); // a finger on the monitor: where it is in the picture
+void turn_fit(int *w, int *h);                         // a monitor of this size gets at most 1920x1080 pixels from us, or 1080x1920
+
 // ---- find.c: names on the local network (mDNS, RFC 6762): VNC servers that announce themselves as "_rfb._tcp", and NAME.local
 
 #define FIND_PORT 5353              // and the address 224.0.0.251; asked from any other port, the answers come straight back to us
@@ -287,6 +296,7 @@ struct mouse {
     void (*send)(void *ctx, int x, int y, int buttons);    // on the monitor; buttons as VNC counts them: 1 left, 2 middle, 4 right,
     void *ctx;                                             // 8 and 16 the wheel (away from the hand, and back), 32 and 64 sideways
     int w, h, x, y, buttons;                               // buttons: all that are down, on whichever device
+    int turn;                                              // how the picture is turned on the monitor: a finger on the glass does not know
     bool moved;                                            // since the last send
     bool there;                                            // it has moved, and was not unplugged since: somebody wants to see a pointer.
                                                            // false in send(): the buttons go up because it was unplugged

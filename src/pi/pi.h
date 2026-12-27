@@ -30,7 +30,8 @@ extern "C" const uint8_t art_cable[], art_look[], art_connect[], art_end[];
 // ---- screen.cpp: the monitor
 
 extern struct canvas screen;                   // draw here: ordinary memory
-bool screen_open(int w, int h);                // 0, 0: the monitor's own choice, at most 1920x1080
+extern int screen_turned;                      // by so many degrees to the right it comes on the monitor: 0, 90, 180, 270
+bool screen_open(int w, int h, int rotate);    // 0, 0: the monitor's own choice, at most 1920x1080. rotate: as in struct settings
 void screen_show(struct rect r);               // and then copy this part of it to the monitor
 
 // ---- net.cpp: this Pi on the network, names, and the one connection to the VNC server

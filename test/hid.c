@@ -893,6 +893,10 @@ static void fingers(void)
     PLAYS("nobody says that it went, and 60 reports are of another: let go, and then take that one", p, &m,
           "192,108:1 192,108:0 1727,971:0 1727,971:1 1727,971:0", down, FIFTY, TEN, other, "0:");
 
+    m.turn = 90;
+    PLAYS("on a monitor that stands on its side", p, &m, "192,971:0 192,971:1 192,971:0", down, "0:");
+    m.turn = 0;
+
     d = bytes("05 0d 09 04 a1 01" FINGER FINGER "c0", &n);     // two of them in each report: their places in it may change
     same("two fingers in each report", "its descriptor", describe(p, parse(p, d, n)),
          "up to 12 bytes: places, x 0:16+16 0..1000, y 0:32+16 0..1000, finger 0:0+1");

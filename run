@@ -246,9 +246,10 @@ def shot(file=None):
 
 
 def check():
+    turned = re.findall(r"monitor: .*turned by (\d+)", serial())
     for i in range(20):                                 # the last pixels may still be on their way
         shot()
-        r = inside("/usr/bin/python3", "-I", "/lab/tools/compare.py", "/pi/shown.png", check=False)
+        r = inside("/usr/bin/python3", "-I", "/lab/tools/compare.py", *(f"--turned={t}" for t in turned), "/pi/shown.png", check=False)
         if r.returncode == 0:
             break
         time.sleep(0.5)
