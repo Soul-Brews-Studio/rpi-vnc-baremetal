@@ -22,7 +22,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *in, size_t size)
     }
     case 1: paint_glass(&c, r, in[8], in[9] % 40, 0x123456, in[10]); break;
     case 2: paint_shadow(&c, r, in[8], in[9], in[10]); break;
-    case 3: paint_box(&c, r, in[8], 0, 0xffffff, in[10]); paint_icon(&c, in[9] % (ICON_CROSS + 1), x, y, big, 0xff, 256); break;
+    case 3: paint_box(&c, r, in[8], 0, 0xffffff, in[10]); paint_icon(&c, in[9] % (ICON_CROSS + 1), x, y, big, 0xff, 256);
+        if (in[9] & 128) paint_cat(&c, x, y, big);
+        else if (in[9] & 64) paint_badge(&c, x, y, big);
+        break;
     default: paint_picture(&c, in + 1, size - 1);
     }
     for (int i = 0; i < c.w * c.h; i++) if (c.px[i] >> 24) abort();

@@ -124,11 +124,23 @@ print(count((255, 95, 87), 92, 131, 106, 145) > 100, count((29, 29, 31), 100, 17
         self.run("set", *settings)
 
     def used(self):                                            # KB of memory, as the program says in its log when the panel comes
+        self.wait("keyboard", r"input: .*\(keyboard\)", 10)    # USB needs a second longer than the network
         before = self.count(r"KB used")
         self.run("press", "ctrl-alt-s")
         self.wait("panel", r"KB used", 10, before)
         self.run("press", "ctrl-alt-s")
         return int(re.findall(r"(\d+) KB used", self.log())[-1])
+
+    def fault(self, do, *what):                                # do() while tools/usbfault.py waits for it; what that found
+        self.did("fault " + " ".join(map(str, what)))
+        with subprocess.Popen(["docker", "exec", self.name, "/usr/bin/python3", "-I", "/lab/tools/usbfault.py", *map(str, what)], text=True,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+            if p.stdout.readline() == "ready\n":
+                do()
+            found, wrong = p.communicate()
+        if p.returncode:
+            raise RuntimeError(f"fault {' '.join(map(str, what))}: {wrong.strip()}")
+        return [json.loads(line) for line in found.splitlines()]
 
     def link(self, state):                                     # up or down: the other end of the Pi's cable
         self.did(f"link {state}")
@@ -317,9 +329,10 @@ def packets(pi):
     send = lambda *what: subprocess.run(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/packets.py", *what], text=True,
                                         capture_output=True)
     memory = pi.used()
-    r, after = send("echo"), pi.used()
-    pi.say(r.stdout.startswith("ok ") and after < memory + 4000,
-           f"memory: {memory} KB before 10000 echo requests of an unknown kind, {after} KB after")
+    for kind, what in ("echo", "echo requests of an unknown kind"), ("type0", "frames of type 0"):
+        r, after = send(kind), pi.used()
+        pi.say(r.stdout.startswith("ok ") and after < memory + 4000, f"memory: {memory} KB before 10000 {what}, {after} KB after")
+        memory = after
     r = send()
     for line in (r.stdout + r.stderr).splitlines() or ["no nothing was tried"]:
         pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
@@ -352,6 +365,15 @@ rm -f /tmp/leases; exec "${a[@]/10.0.2.15,10.0.2.50/10.0.2.60,10.0.2.70}"
     time.sleep(8)                                              # some more questions that nobody can carry
     starts = pi.count("rpi-vnc-baremetal on a")
     pi.say(starts == 1, f"the name server is in another network, and there is no gateway: the program started {starts} time{'s' * (starts != 1)}")
+
+    pi.again("server = screen.example", "address =", "dns =")
+    room("pkill -x dnsmasq")
+    r = subprocess.Popen(["docker", "exec", pi.name, "/usr/bin/python3", "-I", "/lab/tools/packets.py", "dhcp"], text=True, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT)
+    pi.run("power", "on")
+    for line in r.communicate()[0].splitlines() or ["no nothing was tried"]:
+        pi.say(line.startswith("ok "), f"on the cable: {line[3:].strip()}")
+    (PROOF / "dhcp.log").write_text(pi.log())
 
 
 def late(pi):                                                  # a Pi that has been on for long
@@ -514,7 +536,83 @@ def usb(pi):
     pi.wait("keyboard", r"input: .*\(keyboard\)", 15, here + 2)
     keys = pi.typed("hub")
     pi.say(keys == list("hub"), f"a hub is pulled out while the Pi looks for what is in it: a keyboard that is plugged in next types: {' '.join(keys)}")
+    faults(pi)
     (PROOF / "usb.log").write_text(pi.log())
+
+
+def faults(pi):                                                # the rest of the USB part: a mouse and a keyboard are in
+    shutil.copy(WORK / "kernel/kernel8-rpi4.elf", pi.dir / "kernel.elf")
+    keyboard = r"input: .*\(keyboard\)"
+
+    def comes(pattern, before, seconds=10):                     # like wait, but the other cases go on without it
+        try:
+            pi.wait(pattern, pattern, seconds, before)
+        except RuntimeError:
+            return False
+        return True
+
+    def again(pattern, do, seconds=10):                         # do something: does this line come once more?
+        before = pi.count(pattern)
+        do()
+        return comes(pattern, before, seconds)
+    nothing = lambda: None
+
+    def requests():                                             # the buffers of all that are open. A hub that is just being asked has none
+        looks = []
+        for _ in range(4):
+            looks.append(pi.fault(nothing, "requests")[0])
+            time.sleep(0.2)
+        return max(looks, key=len)
+    early = requests()
+    for _ in range(5):
+        again("Keyboard is gone", lambda: pi.run("unplug", "keyboard"))
+        again(keyboard, lambda: pi.run("plug", "keyboard"))
+    late = requests()
+    pi.say(len(early) == len(late), f"a keyboard is pulled out 5 times and put back: {len(early)} requests to USB devices are open before, {len(late)} after")
+
+    again("Keyboard is gone", lambda: pi.run("unplug", "keyboard"))
+    here, places = pi.count(keyboard), []
+    def plug():
+        again("Cannot get device descriptor", lambda: pi.run("plug", "keyboard"))
+        places.append(again("points at a place", lambda: pi.run("plug", "tablet")))
+    pi.fault(plug, "silent", 2)
+    good = comes(keyboard, here)
+    pi.say(good and places[0], f"a keyboard says nothing after its first two resets: it {'works after the third' if good else 'never comes'}; "
+                               f"a tablet that is plugged in meanwhile {'works' if places[0] else 'does not work'}")
+
+    add = lambda kind, name, port, **more: pi.qemu(("device_add", {"driver": kind, "id": name, "bus": "xhci.0", "port": port, **more}))
+    again(keyboard, lambda: (add("usb-hub", "hub", "1.4", **{"port-power": True}), add("usb-kbd", "inner", "1.4.1")))
+    mouse = lambda port: again(r"\(mouse\)", lambda: add("usb-mouse", f"mouse{port}", f"1.4.{port}"), 3)
+    time.sleep(0.5)                                             # until the Pi's own hub has said all about the new one
+    pull = lambda port: pi.qemu(("device_del", {"id": f"mouse{port}"}))
+    for do, port, what, *how in ((mouse, 2, "its own supply was gone", 0, 0, 1), (mouse, 3, "too much current, over before the Pi has answered", 0, 2, 2),
+                                 (mouse, 4, "the same, said by one socket", 4, 0x109, 9),       # what is plugged in there makes the hub say something
+                                 (pull, 3, "too much current, and the second answer is lost", 0, 0, 2, "lost"),
+                                 (pull, 4, "the same, said by one socket", 4, 0x100, 9, "lost")):
+        here = pi.count(keyboard)
+        good = again("Keyboard is gone", lambda: pi.fault(lambda: do(port), "power", *how)) and comes(keyboard, here) and pi.count("rpi-vnc-baremetal on a") == 1
+        pi.say(good, f"a hub has switched its sockets off ({what}): the keyboard in it {'works again' if good else 'stays dead'}")
+
+    pi.run("unplug", "tablet")
+    at, n = 0, 74                                               # so long is what QEMU's tablet says about its reports
+    def tablet(): again("points at a place", lambda: pi.run("plug", "tablet"))
+    at, = pi.fault(tablet, "edge", n)
+    pi.say(at >> 16 == at + n - 1 >> 16, f"{n} bytes for the USB controller, where the next 64 KB of memory begin: they are at {at:#x} to {at + n - 1:#x}")
+
+    for port in 3, 4, 5, 6:
+        mouse(port)
+    at, = pi.fault(lambda: mouse(7), "contexts")
+    across = [f"{a:#x}" for a in at if a % 4096 > 4096 - 1024]
+    pi.say(not across, f"{len(at)} devices: {len(across)} of the controller's notes about them lie across two pages {' '.join(across)}".strip())
+
+    before = requests()
+    pi.fault(lambda: again("Mouse is gone", lambda: pi.qemu(("device_del", {"id": "mouse7"}))), "held")
+    used, after = pi.fault(nothing, "requests", *before)[1], requests()
+    pi.say(all(used) and len(after) == len(before) - 1,
+           f"the controller does not let go of a mouse that is pulled out: {used.count(False)} buffers that it may still write to are free for others; "
+           f"{len(before)} requests before, {len(after)} after")
+    keys, starts = pi.typed("back"), pi.count("rpi-vnc-baremetal on a")
+    pi.say(keys == list("back") and starts == 1, f"after all of that the program has started {starts} time{'s' * (starts != 1)}, and a keyboard types: {' '.join(keys)}")
 
 
 def mistake(pi):

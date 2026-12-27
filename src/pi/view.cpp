@@ -246,6 +246,7 @@ static bool log_in(void)                                       // false: no conn
     int port;
     retry = ms() + 2000;
     if (!choose(address, &port)) return false;
+    text(own, sizeof own, "%s", network.address);
     const char *why = net_connect(address, port);
     if (!why) {
         uint64_t waiting_since = since;
@@ -268,7 +269,6 @@ static void stay_connected(void)                               // until it is ov
     *reason = 0;
     last = chosen;
     since = ms();
-    text(own, sizeof own, "%s", network.address);
     say("connected to %s, \"%s\"%s", server, vnc.name, conf.view_only ? ", view only" : "");
     while (rfb_message(&vnc)) { }
     const char *why = stop ? stop : *vnc.error ? vnc.error : "the server closed the connection";

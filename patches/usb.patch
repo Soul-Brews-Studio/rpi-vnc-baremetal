@@ -1,6 +1,39 @@
-USB devices that fail: a hub that vanishes or reports over-current, an endpoint that the controller has halted, descriptors that make
-no sense. Circle stopped the whole program in these cases. On top of circle.patch.
+USB devices that fail: a hub that vanishes, or whose sockets lose their power, an endpoint that the controller has halted, a device that
+says nothing at first, descriptors that make no sense, requests that are open when a device is pulled out. Circle stopped the whole program
+in most of these cases. And what xHCI asks of the memory: no buffer across 64 KB, no Device Context across a page. On top of circle.patch.
 
+diff --git a/include/circle/usb/usbdevice.h b/include/circle/usb/usbdevice.h
+index d188be6..1456e16 100644
+--- a/include/circle/usb/usbdevice.h
++++ b/include/circle/usb/usbdevice.h
+@@ -70,6 +70,7 @@ public:
+ 	CUSBEndpoint *GetEndpoint0 (void) const;
+ 	CUSBHostController *GetHost (void) const;
+ 	
++	boolean HasDeviceDescriptor (void) const	{ return m_pDeviceDesc != 0; }	// did it ever answer?
+ 	const TUSBDeviceDescriptor *GetDeviceDescriptor (void) const;
+ 	const TUSBConfigurationDescriptor *GetConfigurationDescriptor (void) const; // default config
+ 
+@@ -82,6 +83,10 @@ public:
+ 
+ 	void LogWrite (TLogSeverity Severity, const char *pMessage, ...);
+ 
++	// While the device is deleted: the controller did not let go of it, and may still write into
++	// the buffer of an open request. Such a buffer must not be used for anything else.
++	boolean IsHeld (void) const	{ return m_bHeld; }
++
+ #if RASPPI >= 4
+ 	virtual boolean EnableHubFunction (void) = 0;
+ 
+@@ -98,6 +103,8 @@ public:
+ protected:
+ 	void SetAddress (u8 ucAddress);		// xHCI: set slot ID
+ 
++	boolean m_bHeld;
++
+ private:
+ #if RASPPI >= 4
+ 	static u32 AppendPortToRouteString (u32 nRouteString, unsigned nPort);
 diff --git a/include/circle/usb/usbdevicefactory.h b/include/circle/usb/usbdevicefactory.h
 index c42ba45..4ac5f10 100644
 --- a/include/circle/usb/usbdevicefactory.h
@@ -130,7 +163,7 @@ index 19e7cf3..f77f5ac 100644
  #define PORT_RESET			4
  #define PORT_POWER			8
 diff --git a/include/circle/usb/usbstandardhub.h b/include/circle/usb/usbstandardhub.h
-index 33a0733..da7cf17 100644
+index 33a0733..c1b27c5 100644
 --- a/include/circle/usb/usbstandardhub.h
 +++ b/include/circle/usb/usbstandardhub.h
 @@ -43,6 +43,8 @@ public:
@@ -142,25 +175,32 @@ index 33a0733..da7cf17 100644
  #if RASPPI >= 4
  	const TUSBHubInfo *GetHubInfo (void) const;
  #endif
-@@ -54,6 +56,9 @@ private:
+@@ -54,6 +56,10 @@ private:
  	void CompletionRoutine (CUSBRequest *pURB);
  	static void CompletionStub (CUSBRequest *pURB, void *pParam, void *pContext);
  	void HandlePortStatusChange (void);
++	boolean GetHubStatus (u16 *pStatus, u16 *pChange);
 +	void HandleHubStatusChange (void);
 +	boolean ClearPortChange (unsigned nPortIndex, u16 usFeature);
-+	void PowerPortsAgain (void);			// after over-current
++	void PowerPortsAgain (void);			// after over-current, or a power supply that was gone
  	friend class CUSBHostController;
  
  private:
-@@ -64,6 +69,8 @@ private:
+@@ -64,9 +70,14 @@ private:
  
  	unsigned m_nPorts;
  	boolean m_bPowerIsOn;
 +	unsigned m_nPowerTries;				// see PowerPortsAgain()
 +	unsigned m_nPowerTicks;
++	volatile boolean m_bFailed;			// the status change request, see Restart()
  	CUSBDevice *m_pDevice[USB_HUB_MAX_PORTS];
  	TUSBPortStatus *m_pStatus[USB_HUB_MAX_PORTS];
  	boolean m_bPortConfigured[USB_HUB_MAX_PORTS];
++	unsigned m_nSilentTries[USB_HUB_MAX_PORTS];	// resets, after which the device said nothing
++#define SILENT_TRIES	3
+ 
+ #if RASPPI >= 4
+ 	TUSBHubInfo *m_pHubInfo;
 diff --git a/include/circle/usb/xhci.h b/include/circle/usb/xhci.h
 index 400146e..fb5c966 100644
 --- a/include/circle/usb/xhci.h
@@ -195,11 +235,68 @@ index 5afe73d..5139cf5 100644
  	int SetTRDequeuePointer (u8 uchSlotID, u8 uchEndpointID, TXHCITRB *pTRB, boolean bDCS);
  	int NoOp (void);
  
+diff --git a/include/circle/usb/xhcisharedmemallocator.h b/include/circle/usb/xhcisharedmemallocator.h
+index 97d60f3..6c27b3a 100644
+--- a/include/circle/usb/xhcisharedmemallocator.h
++++ b/include/circle/usb/xhcisharedmemallocator.h
+@@ -34,11 +34,11 @@
+ // 124K	4K	4K	 1		Scatchpad Buffers
+ 
+ // We only maintain blocks with the following specification. Other blocks, which do not
+-// fit these specification (blocks with smaller size/alignment/boundary requirements do
+-// fit), can be allocated, but are lost, if they are freed (should not happen).
++// fit these specification (blocks with smaller size/alignment and larger boundary
++// requirements do fit), can be allocated, but are lost, if they are freed (should not happen).
+ #define XHCI_BLOCK_SIZE		2048
+ #define XHCI_BLOCK_ALIGN	64
+-#define XHCI_BLOCK_BOUNDARY	0x10000
++#define XHCI_BLOCK_BOUNDARY	0x1000		// a Device Context must not go across a page
+ 
+ struct TXHCIBlockHeader
+ {
+diff --git a/lib/heapallocator.cpp b/lib/heapallocator.cpp
+index f1f9383..fb41371 100644
+--- a/lib/heapallocator.cpp
++++ b/lib/heapallocator.cpp
+@@ -107,7 +107,16 @@ void *CHeapAllocator::DoAllocate (size_t nSize)
+ 	{
+ 		pBlockHeader = (THeapBlockHeader *) m_pNext;
+ 
+-		u8 *pNextBlock = m_pNext;
++		// The USB controller takes no buffer that goes across a 64 KB boundary (xHCI 6.4.1)
++		uintptr nData = (uintptr) pBlockHeader->Data;
++		if (   nSize <= 0x10000
++		    && (nData ^ (nData + nSize-1)) >= 0x10000)
++		{
++			nData = (nData + 0xFFFF) & ~(uintptr) 0xFFFF;
++			pBlockHeader = (THeapBlockHeader *) (nData - sizeof (THeapBlockHeader));
++		}
++
++		u8 *pNextBlock = (u8 *) pBlockHeader;
+ 		pNextBlock += (sizeof (THeapBlockHeader) + nSize + HEAP_BLOCK_ALIGN-1) & ~HEAP_ALIGN_MASK;
+ 
+ 		if (   pNextBlock <= m_pNext			// may have wrapped
 diff --git a/lib/usb/usbdevice.cpp b/lib/usb/usbdevice.cpp
-index dbc710c..9768f33 100644
+index dbc710c..117c74e 100644
 --- a/lib/usb/usbdevice.cpp
 +++ b/lib/usb/usbdevice.cpp
-@@ -291,6 +291,7 @@ boolean CUSBDevice::Initialize (void)
+@@ -42,6 +42,7 @@ CUSBDevice::CUSBDevice (CUSBHostController *pHost, TUSBSpeed Speed, CUSBHCIRootP
+ :	m_pHost (pHost),
+ 	m_pRootPort (pRootPort),
+ 	m_pHub (0),
++	m_bHeld (FALSE),
+ 	m_ucAddress (USB_DEFAULT_ADDRESS),
+ 	m_Speed (Speed),
+ 	m_pEndpoint0 (0),
+@@ -77,6 +78,7 @@ CUSBDevice::CUSBDevice (CUSBHostController *pHost, TUSBSpeed Speed,
+ 	m_pRootPort (0),
+ 	m_pHub (pHub),
+ 	m_nHubPortIndex (nHubPortIndex),
++	m_bHeld (FALSE),
+ 	m_ucAddress (USB_DEFAULT_ADDRESS),
+ 	m_Speed (Speed),
+ 	m_pEndpoint0 (0),
+@@ -291,6 +293,7 @@ boolean CUSBDevice::Initialize (void)
  
  	if (   m_pConfigDesc->bLength         != sizeof *m_pConfigDesc
  	    || m_pConfigDesc->bDescriptorType != DESCRIPTOR_CONFIGURATION
@@ -308,7 +405,7 @@ index 2cb3341..f4bada8 100644
  {
  	CString *pString = new CString ("unknown");
 diff --git a/lib/usb/usbhiddevice.cpp b/lib/usb/usbhiddevice.cpp
-index 0ea164f..5ec43c5 100644
+index 0ea164f..b55eb02 100644
 --- a/lib/usb/usbhiddevice.cpp
 +++ b/lib/usb/usbhiddevice.cpp
 @@ -26,25 +26,12 @@
@@ -338,7 +435,19 @@ index 0ea164f..5ec43c5 100644
  {
  	if (m_nMaxReportSize > 0)
  	{
-@@ -139,6 +126,12 @@ boolean CUSBHIDDevice::ConfigureHID (unsigned nMaxReportSize)
+@@ -55,7 +42,10 @@ CUSBHIDDevice::CUSBHIDDevice (CUSBFunction *pFunction, unsigned nMaxReportSize)
+ 
+ CUSBHIDDevice::~CUSBHIDDevice (void)
+ {
+-	delete [] m_pReportBuffer;
++	if (!GetDevice ()->IsHeld ())
++	{
++		delete [] m_pReportBuffer;
++	}
+ 	m_pReportBuffer = 0;
+ 
+ 	delete m_pEndpointOut;
+@@ -139,6 +129,12 @@ boolean CUSBHIDDevice::ConfigureHID (unsigned nMaxReportSize)
  		m_nMaxReportSize = nMaxReportSize;
  		assert (m_nMaxReportSize > 0);
  
@@ -351,7 +460,7 @@ index 0ea164f..5ec43c5 100644
  		assert (m_pReportBuffer == 0);
  		m_pReportBuffer = new u8[m_nMaxReportSize];
  	}
-@@ -218,7 +211,25 @@ boolean CUSBHIDDevice::StartRequest (void)
+@@ -218,7 +214,25 @@ boolean CUSBHIDDevice::StartRequest (void)
  	assert (pURB != 0);
  	pURB->SetCompletionRoutine (CompletionStub, 0, this);
  	
@@ -378,7 +487,7 @@ index 0ea164f..5ec43c5 100644
  }
  
  void CUSBHIDDevice::CompletionRoutine (CUSBRequest *pURB)
-@@ -229,7 +240,7 @@ void CUSBHIDDevice::CompletionRoutine (CUSBRequest *pURB)
+@@ -229,7 +243,7 @@ void CUSBHIDDevice::CompletionRoutine (CUSBRequest *pURB)
  
  	if (pURB->GetStatus () != 0)
  	{
@@ -387,7 +496,7 @@ index 0ea164f..5ec43c5 100644
  
  		ReportHandler (m_pReportBuffer, pURB->GetResultLength ());
  	}
-@@ -241,18 +252,11 @@ void CUSBHIDDevice::CompletionRoutine (CUSBRequest *pURB)
+@@ -241,18 +255,11 @@ void CUSBHIDDevice::CompletionRoutine (CUSBRequest *pURB)
  		}
  		else if (pURB->GetUSBError () != USBErrorFrameOverrun)
  		{
@@ -523,7 +632,7 @@ index 612e46b..e7fa2d6 100644
  {
  #ifdef NO_BUSY_WAIT
 diff --git a/lib/usb/usbstandardhub.cpp b/lib/usb/usbstandardhub.cpp
-index c69b30a..ebce7f7 100644
+index c69b30a..9438ea0 100644
 --- a/lib/usb/usbstandardhub.cpp
 +++ b/lib/usb/usbstandardhub.cpp
 @@ -26,6 +26,7 @@
@@ -534,18 +643,39 @@ index c69b30a..ebce7f7 100644
  #include <assert.h>
  
  CNumberPool CUSBStandardHub::s_DeviceNumberPool (1);
-@@ -39,7 +40,9 @@ CUSBStandardHub::CUSBStandardHub (CUSBFunction *pFunction)
+@@ -39,7 +40,10 @@ CUSBStandardHub::CUSBStandardHub (CUSBFunction *pFunction)
  	m_pInterruptEndpoint (0),
  	m_pStatusChangeBuffer (0),
  	m_nPorts (0),
 -	m_bPowerIsOn (FALSE)
 +	m_bPowerIsOn (FALSE),
 +	m_nPowerTries (0),
-+	m_nPowerTicks (0)
++	m_nPowerTicks (0),
++	m_bFailed (FALSE)
  #if RASPPI >= 4
  	, m_pHubInfo (0)
  #endif
-@@ -118,9 +121,12 @@ boolean CUSBStandardHub::Initialize (void)
+@@ -50,6 +54,7 @@ CUSBStandardHub::CUSBStandardHub (CUSBFunction *pFunction)
+ 		m_pDevice[nPort] = 0;
+ 		m_pStatus[nPort] = 0;
+ 		m_bPortConfigured[nPort] = FALSE;
++		m_nSilentTries[nPort] = 0;
+ 	}
+ }
+ 
+@@ -78,7 +83,10 @@ CUSBStandardHub::~CUSBStandardHub (void)
+ 
+ 	m_nPorts = 0;
+ 
+-	delete [] m_pStatusChangeBuffer;
++	if (!GetDevice ()->IsHeld ())
++	{
++		delete [] m_pStatusChangeBuffer;
++	}
+ 	m_pStatusChangeBuffer = 0;
+ 
+ 	delete m_pInterruptEndpoint;
+@@ -118,9 +126,12 @@ boolean CUSBStandardHub::Initialize (void)
  #endif
  
  	m_nPorts = m_pHubDesc->bNbrPorts;
@@ -560,7 +690,7 @@ index c69b30a..ebce7f7 100644
  
  		delete m_pHubDesc;
  		m_pHubDesc = 0;
-@@ -203,10 +209,8 @@ boolean CUSBStandardHub::ReScanDevices (void)
+@@ -203,10 +214,8 @@ boolean CUSBStandardHub::ReScanDevices (void)
  
  boolean CUSBStandardHub::RemoveDeviceAt (unsigned nPortIndex)
  {
@@ -573,7 +703,7 @@ index c69b30a..ebce7f7 100644
  
  	delete m_pDevice[nPortIndex];
  	m_pDevice[nPortIndex] = 0;
-@@ -285,11 +289,15 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -285,11 +294,15 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  	}
  
  	// now detect devices, reset and initialize them
@@ -590,7 +720,7 @@ index c69b30a..ebce7f7 100644
  
  			continue;
  		}
-@@ -300,17 +308,24 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -300,17 +313,24 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  			assert (m_pStatus[nPort] != 0);
  		}
  
@@ -617,7 +747,7 @@ index c69b30a..ebce7f7 100644
  		if (!(m_pStatus[nPort]->wPortStatus & PORT_CONNECTION__MASK))
  		{
  			continue;
-@@ -354,7 +369,7 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -354,7 +374,7 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  			CLogger::Get ()->Write (FromHub, LogError,
  						"Over-current condition on port %u", nPort+1);
  
@@ -626,7 +756,32 @@ index c69b30a..ebce7f7 100644
  		}
  
  		TUSBSpeed Speed = USBSpeedUnknown;
-@@ -446,14 +461,12 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -381,11 +401,24 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+ 
+ 		if (!m_pDevice[nPort]->Initialize ())
+ 		{
++			boolean bSaidNothing = !m_pDevice[nPort]->HasDeviceDescriptor ();
++
+ 			delete m_pDevice[nPort];
+ 			m_pDevice[nPort] = 0;
+ 
++			// some devices answer after another reset only; the others need not wait for that
++			if (   bSaidNothing
++			    && m_nSilentTries[nPort] < SILENT_TRIES
++			    && ++m_nSilentTries[nPort] < SILENT_TRIES
++			    && pHost->IsPlugAndPlay ())
++			{
++				pHost->RestartLater (this, 1000);
++			}
++
+ 			continue;
+ 		}
++
++		m_nSilentTries[nPort] = 0;
+ 	}
+ 
+ 	// now configure devices
+@@ -446,14 +479,12 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  
  		delete pHubStatus;
  
@@ -642,7 +797,7 @@ index c69b30a..ebce7f7 100644
  	for (unsigned nPort = 0; nPort < m_nPorts; nPort++)
  	{
  		if (pHost->ControlMessage (pEndpoint0,
-@@ -471,12 +484,10 @@ boolean CUSBStandardHub::EnumeratePorts (void)
+@@ -471,12 +502,10 @@ boolean CUSBStandardHub::EnumeratePorts (void)
  
  			CLogger::Get ()->Write (FromHub, LogError,
  						"Over-current condition on port %u", nPort+1);
@@ -656,7 +811,7 @@ index c69b30a..ebce7f7 100644
  }
  
  boolean CUSBStandardHub::StartStatusChangeRequest (void)
-@@ -489,13 +500,32 @@ boolean CUSBStandardHub::StartStatusChangeRequest (void)
+@@ -489,13 +518,48 @@ boolean CUSBStandardHub::StartStatusChangeRequest (void)
  		m_pStatusChangeBuffer = new u8[nBufSize];
  		assert (m_pStatusChangeBuffer != 0);
  	}
@@ -680,17 +835,33 @@ index c69b30a..ebce7f7 100644
 +
 +void CUSBStandardHub::Restart (void)
 +{
-+	assert (m_pInterruptEndpoint != 0);
-+	m_pInterruptEndpoint->Recover ();
-+
-+	if (!StartStatusChangeRequest ())
++	if (m_bFailed)
 +	{
-+		CLogger::Get ()->Write (FromHub, LogError, "Cannot restart request");
++		m_bFailed = FALSE;
++
++		assert (m_pInterruptEndpoint != 0);
++		m_pInterruptEndpoint->Recover ();
++
++		if (!StartStatusChangeRequest ())
++		{
++			CLogger::Get ()->Write (FromHub, LogError, "Cannot restart request");
++		}
++	}
++
++	for (unsigned nPort = 0; nPort < m_nPorts; nPort++)
++	{
++		if (   m_nSilentTries[nPort] > 0
++		    && m_nSilentTries[nPort] < SILENT_TRIES)
++		{
++			ReScanDevices ();
++
++			break;
++		}
 +	}
  }
  
  void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
-@@ -504,9 +534,16 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
+@@ -504,9 +568,16 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
  
  	if (pURB->GetStatus () != 0)
  	{
@@ -709,18 +880,19 @@ index c69b30a..ebce7f7 100644
  	}
  	else
  	{
-@@ -514,6 +551,10 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
+@@ -514,6 +585,11 @@ void CUSBStandardHub::CompletionRoutine (CUSBRequest *pURB)
  		{
  			StartStatusChangeRequest ();
  		}
 +		else if (GetHost ()->IsPlugAndPlay ())
 +		{
++			m_bFailed = TRUE;
 +			RestartLater ();
 +		}
  	}
  
  	delete pURB;
-@@ -527,6 +568,106 @@ void CUSBStandardHub::CompletionStub (CUSBRequest *pURB, void *pParam, void *pCo
+@@ -527,6 +603,126 @@ void CUSBStandardHub::CompletionStub (CUSBRequest *pURB, void *pParam, void *pCo
  	pThis->CompletionRoutine (pURB);
  }
  
@@ -752,7 +924,7 @@ index c69b30a..ebce7f7 100644
 +	boolean bOften = m_nPowerTries >= 10;
 +	if (bOften)
 +	{
-+		CLogger::Get ()->Write (FromHub, LogError, "Over-current again and again, next try in 5 seconds");
++		CLogger::Get ()->Write (FromHub, LogError, "The power fails again and again, next try in 5 seconds");
 +	}
 +	else
 +	{
@@ -778,7 +950,7 @@ index c69b30a..ebce7f7 100644
 +	ReScanDevices ();
 +}
 +
-+void CUSBStandardHub::HandleHubStatusChange (void)
++boolean CUSBStandardHub::GetHubStatus (u16 *pStatus, u16 *pChange)
 +{
 +	TUSBHubStatus *pHubStatus = new TUSBHubStatus;
 +	assert (pHubStatus != 0);
@@ -786,15 +958,24 @@ index c69b30a..ebce7f7 100644
 +	boolean bResult = GetHost ()->ControlMessage (GetEndpoint0 (), REQUEST_IN | REQUEST_CLASS,
 +						      GET_STATUS, 0, 0, pHubStatus, sizeof *pHubStatus)
 +			  == (int) sizeof *pHubStatus;
-+	u16 usStatus = pHubStatus->wHubStatus;
-+	u16 usChange = pHubStatus->wHubChange;
++	*pStatus = pHubStatus->wHubStatus;
++	*pChange = pHubStatus->wHubChange;
 +
 +	delete pHubStatus;
 +
 +	if (!bResult)
 +	{
 +		CLogger::Get ()->Write (FromHub, LogWarning, "Cannot get hub status");
++	}
 +
++	return bResult;
++}
++
++void CUSBStandardHub::HandleHubStatusChange (void)
++{
++	u16 usStatus, usChange;
++	if (!GetHubStatus (&usStatus, &usChange))
++	{
 +		return;
 +	}
 +
@@ -817,8 +998,19 @@ index c69b30a..ebce7f7 100644
 +		}
 +	}
 +
++	// The ports are off now, and stay so. Without its own supply the hub may still have power for them from the cable.
++	// Over-current may have ended before its change was cleared, and that is not reported again: so the status as it is now.
++	// Without an answer the first one has to do.
++	u16 usNow, usIgnored;
 +	if (   (usChange & C_HUB_OVER_CURRENT__MASK)
-+	    && !(usStatus & HUB_OVER_CURRENT__MASK))
++	    && GetHubStatus (&usNow, &usIgnored))
++	{
++		usStatus = usNow;
++	}
++
++	if (   (usChange & C_HUB_LOCAL_POWER_LOST__MASK)
++	    || (   (usChange & C_HUB_OVER_CURRENT__MASK)
++		&& !(usStatus & HUB_OVER_CURRENT__MASK)))
 +	{
 +		PowerPortsAgain ();
 +	}
@@ -827,7 +1019,7 @@ index c69b30a..ebce7f7 100644
  void CUSBStandardHub::HandlePortStatusChange (void)
  {
  	assert (m_pStatusChangeBuffer != 0);
-@@ -540,11 +681,15 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -540,11 +736,15 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  	//CLogger::Get ()->Write (FromHub, LogDebug, "Status change (0x%04X)",
  	//			(unsigned) usStatusBitmap);
  
@@ -844,7 +1036,7 @@ index c69b30a..ebce7f7 100644
  	for (unsigned nPort = 0; nPort < m_nPorts; nPort++)
  	{
  		if (!(usStatusBitmap & (1 << (nPort+1))))
-@@ -556,8 +701,10 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -556,8 +756,10 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  			REQUEST_IN | REQUEST_CLASS | REQUEST_TO_OTHER,
  			GET_STATUS, 0, nPort+1, m_pStatus[nPort], 4) != 4)
  		{
@@ -856,33 +1048,12 @@ index c69b30a..ebce7f7 100644
  		}
  
  		u16 usChangeStatus = m_pStatus[nPort]->wChangeStatus;
-@@ -565,50 +712,49 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -565,50 +767,63 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  		//CLogger::Get ()->Write (FromHub, LogDebug, "Change status is 0x%04X (port %u)",
  		//			(unsigned) usChangeStatus, nPort+1);
  
 -		assert (!(usChangeStatus & C_PORT_SUSPEND__MASK));	// TODO
 -		assert (!(usChangeStatus & C_PORT_OVER_CURRENT__MASK));	// TODO
--
--		if (usChangeStatus & C_PORT_ENABLE__MASK)
-+		if (usChangeStatus & C_PORT_OVER_CURRENT__MASK)
- 		{
--			if (GetHost ()->ControlMessage (GetEndpoint0 (),
--				REQUEST_OUT | REQUEST_CLASS | REQUEST_TO_OTHER,
--				CLEAR_FEATURE, C_PORT_ENABLE, nPort+1, 0, 0) < 0)
-+			boolean bBegins = !!(m_pStatus[nPort]->wPortStatus & PORT_OVER_CURRENT__MASK);
-+			CLogger::Get ()->Write (FromHub, LogWarning, "Over-current %s (port %u)",
-+						bBegins ? "begins" : "is over", nPort+1);
-+
-+			if (!bBegins)
- 			{
--				CLogger::Get ()->Write (FromHub, LogPanic,
--							"Cannot clear C_PORT_ENABLE (port %u)",
--							nPort+1);
-+				bPowerPorts = TRUE;
- 			}
- 		}
- 
--		if (usChangeStatus & C_PORT_RESET__MASK)
 +		if (   (   (usChangeStatus & C_PORT_SUSPEND__MASK)
 +			&& !ClearPortChange (nPort, C_PORT_SUSPEND))
 +		    || (   (usChangeStatus & C_PORT_OVER_CURRENT__MASK)
@@ -893,20 +1064,47 @@ index c69b30a..ebce7f7 100644
 +			&& !ClearPortChange (nPort, C_PORT_RESET))
 +		    || (   (usChangeStatus & C_PORT_CONNECTION__MASK)
 +			&& !ClearPortChange (nPort, C_PORT_CONNECTION)))
++		{
++			break;
++		}
+ 
+-		if (usChangeStatus & C_PORT_ENABLE__MASK)
++		if (usChangeStatus & C_PORT_OVER_CURRENT__MASK)
  		{
++			// as it is now, see HandleHubStatusChange()
++			TUSBPortStatus First = *m_pStatus[nPort];
+ 			if (GetHost ()->ControlMessage (GetEndpoint0 (),
+-				REQUEST_OUT | REQUEST_CLASS | REQUEST_TO_OTHER,
+-				CLEAR_FEATURE, C_PORT_ENABLE, nPort+1, 0, 0) < 0)
++				REQUEST_IN | REQUEST_CLASS | REQUEST_TO_OTHER,
++				GET_STATUS, 0, nPort+1, m_pStatus[nPort], 4) != 4)
+ 			{
+-				CLogger::Get ()->Write (FromHub, LogPanic,
+-							"Cannot clear C_PORT_ENABLE (port %u)",
+-							nPort+1);
++				*m_pStatus[nPort] = First;
+ 			}
+-		}
+ 
+-		if (usChangeStatus & C_PORT_RESET__MASK)
+-		{
 -			if (GetHost ()->ControlMessage (GetEndpoint0 (),
 -				REQUEST_OUT | REQUEST_CLASS | REQUEST_TO_OTHER,
 -				CLEAR_FEATURE, C_PORT_RESET, nPort+1, 0, 0) < 0)
--			{
++			boolean bLasts = !!(m_pStatus[nPort]->wPortStatus & PORT_OVER_CURRENT__MASK);
++			CLogger::Get ()->Write (FromHub, LogWarning, "Over-current %s (port %u)",
++						bLasts ? "begins" : "is over", nPort+1);
++
++			if (!bLasts)
+ 			{
 -				CLogger::Get ()->Write (FromHub, LogPanic,
 -							"Cannot clear C_PORT_RESET (port %u)",
 -							nPort+1);
--			}
-+			break;
++				bPowerPorts = TRUE;
+ 			}
  		}
  
--		if (usChangeStatus & C_PORT_CONNECTION__MASK)
-+		if (usChangeStatus & (C_PORT_CONNECTION__MASK | C_PORT_ENABLE__MASK))
+ 		if (usChangeStatus & C_PORT_CONNECTION__MASK)
  		{
 -			if (GetHost ()->ControlMessage (GetEndpoint0 (),
 -				REQUEST_OUT | REQUEST_CLASS | REQUEST_TO_OTHER,
@@ -916,7 +1114,11 @@ index c69b30a..ebce7f7 100644
 -							"Cannot clear C_PORT_CONNECTION (port %u)",
 -							nPort+1);
 -			}
--
++			m_nSilentTries[nPort] = 0;
++		}
+ 
++		if (usChangeStatus & (C_PORT_CONNECTION__MASK | C_PORT_ENABLE__MASK))
++		{
  			if (m_pStatus[nPort]->wPortStatus & PORT_CONNECTION__MASK)
  			{
  				//CLogger::Get ()->Write (FromHub, LogDebug,
@@ -936,7 +1138,7 @@ index c69b30a..ebce7f7 100644
  				{
  					ReScanDevices ();
  				}
-@@ -626,6 +772,11 @@ void CUSBStandardHub::HandlePortStatusChange (void)
+@@ -626,6 +841,11 @@ void CUSBStandardHub::HandlePortStatusChange (void)
  		}
  	}
  
@@ -1004,7 +1206,7 @@ index d3dfea0..0976416 100644
  
  	DataMemBarrier ();
 diff --git a/lib/usb/xhciendpoint.cpp b/lib/usb/xhciendpoint.cpp
-index cb2c616..6cd2c27 100644
+index cb2c616..d47dbfc 100644
 --- a/lib/usb/xhciendpoint.cpp
 +++ b/lib/usb/xhciendpoint.cpp
 @@ -116,7 +116,12 @@ CXHCIEndpoint::CXHCIEndpoint (CXHCIUSBDevice *pDevice, const TUSBEndpointDescrip
@@ -1021,7 +1223,24 @@ index cb2c616..6cd2c27 100644
  	m_uchEndpointID = (m_uchEndpointAddress & 0x0F) * 2;
  	if (m_uchEndpointAddress & 0x80)
  	{
-@@ -187,7 +192,10 @@ boolean CXHCIEndpoint::SetMaxPacketSize (u32 nMaxPacketSize)
+@@ -158,7 +163,15 @@ CXHCIEndpoint::~CXHCIEndpoint (void)
+ 
+ 	m_uchEndpointID = 0;
+ 
+-	delete m_pTransferRing;
++	// What was still to be done when the device was pulled out. The slot manager passes on no events for it any more.
++	delete m_pURB[0];
++	delete m_pURB[1];
++	m_pURB[0] = m_pURB[1] = 0;
++
++	if (!m_pDevice->IsHeld ())
++	{
++		delete m_pTransferRing;
++	}
+ 	m_pTransferRing = 0;
+ 
+ 	m_bValid = FALSE;
+@@ -187,7 +200,10 @@ boolean CXHCIEndpoint::SetMaxPacketSize (u32 nMaxPacketSize)
  		return TRUE;
  	}
  
@@ -1033,7 +1252,7 @@ index cb2c616..6cd2c27 100644
  	m_usMaxPacketSize = nMaxPacketSize;
  
  	TXHCIInputContext *pInputContext = GetInputContextSetMaxPacketSize ();
-@@ -215,6 +223,8 @@ boolean CXHCIEndpoint::Transfer (CUSBRequest *pURB, unsigned nTimeoutMs)
+@@ -215,6 +231,8 @@ boolean CXHCIEndpoint::Transfer (CUSBRequest *pURB, unsigned nTimeoutMs)
  
  	if (!TransferAsync (pURB, nTimeoutMs))
  	{
@@ -1042,7 +1261,7 @@ index cb2c616..6cd2c27 100644
  		return FALSE;
  	}
  
-@@ -437,7 +447,10 @@ void CXHCIEndpoint::TransferEvent (u8 uchCompletionCode, u32 nTransferLength)
+@@ -437,7 +455,10 @@ void CXHCIEndpoint::TransferEvent (u8 uchCompletionCode, u32 nTransferLength)
  			CleanAndInvalidateDataCacheRange ((uintptr) pBuffer, nBufLen);
  		}
  
@@ -1054,7 +1273,7 @@ index cb2c616..6cd2c27 100644
  		pURB->SetResultLen (nBufLen - nTransferLength);
  
  		pURB->SetStatus (1);
-@@ -468,18 +481,29 @@ boolean CXHCIEndpoint::ResetFromHalted (void)
+@@ -468,18 +489,29 @@ boolean CXHCIEndpoint::ResetFromHalted (void)
  	assert (m_pDevice);
  	assert (XHCI_IS_ENDPOINTID (m_uchEndpointID));
  
@@ -1087,11 +1306,24 @@ index cb2c616..6cd2c27 100644
  }
  
  #ifndef NDEBUG
+diff --git a/lib/usb/xhcisharedmemallocator.cpp b/lib/usb/xhcisharedmemallocator.cpp
+index fe7f970..f54a243 100644
+--- a/lib/usb/xhcisharedmemallocator.cpp
++++ b/lib/usb/xhcisharedmemallocator.cpp
+@@ -55,7 +55,7 @@ void *CXHCISharedMemAllocator::Allocate (size_t nSize, size_t nAlign, size_t nBo
+ 
+ 	if (   nSize <= XHCI_BLOCK_SIZE
+ 	    && nAlign <= XHCI_BLOCK_ALIGN
+-	    && nBoundary <= XHCI_BLOCK_BOUNDARY)
++	    && nBoundary >= XHCI_BLOCK_BOUNDARY)
+ 	{
+ 		if (m_pFreeList != 0)
+ 		{
 diff --git a/lib/usb/xhciusbdevice.cpp b/lib/usb/xhciusbdevice.cpp
-index 98b3dea..f72c050 100644
+index 98b3dea..2c7d83d 100644
 --- a/lib/usb/xhciusbdevice.cpp
 +++ b/lib/usb/xhciusbdevice.cpp
-@@ -74,11 +74,13 @@ CXHCIUSBDevice::~CXHCIUSBDevice (void)
+@@ -74,11 +74,14 @@ CXHCIUSBDevice::~CXHCIUSBDevice (void)
  
  	if (m_uchSlotID != 0)
  	{
@@ -1106,6 +1338,7 @@ index 98b3dea..f72c050 100644
 +			CLogger::Get ()->Write (From, LogWarning, "Cannot disable slot (%d)", nResult);
 +
 +			m_pDeviceContext = 0;	// the controller may still write there: do not reuse it
++			m_bHeld = TRUE;
 +		}
  
  		m_pXHCIDevice->GetSlotManager ()->FreeSlot (m_uchSlotID);
