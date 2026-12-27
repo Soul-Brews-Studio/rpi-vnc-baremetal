@@ -43,7 +43,7 @@ const run = async expression => {
   return r.result.value;
 };
 const shot = async name => { writeFileSync(`${shots}${name}.png`, Buffer.from((await send('Page.captureScreenshot')).data, 'base64')); };
-const log = () => run(`document.getElementById('log')?.textContent ?? ''`);
+const log = () => run(`window.lines ?? document.getElementById('log')?.textContent ?? ''`);           // the page itself keeps only the last 400 lines
 const until = async (text, seconds = 20, from = 0) => {        // it is on the serial port
   for (let i = 0; i < seconds * 10; i++, await sleep(100)) if ((await log()).slice(from).includes(text)) return;
   throw Error(`"${text}" never came. The log:\n${await log()}`);
@@ -140,8 +140,8 @@ async function desktop() {                                     // Cat Lab OS und
   await mouse('mouseMoved', 119, 137);
   await sleep(200);
   await shot('23-four-windows');
-  await tap1(760, 320);
-  check('a click brings another one to the front', await red(662, 319) && !await red(98, 137));
+  await tap1(200, 600);
+  check('a click brings another one to the front', await red(46, 509) && !await red(98, 137));
 
   await tap1(80, 15);
   const blue = async () => { const p = await pixel(20, 85); return p[2] > 200 && p[0] < 60; };
@@ -158,14 +158,14 @@ async function desktop() {                                     // Cat Lab OS und
   check('About Cat Lab OS', await red(422, 169));
   await shot('25-about');
   await tap1(422, 169);
-  const wall = (await pixel(1003, 100)).join();
+  const wall = (await pixel(1258, 100)).join();
   await tap1(80, 15);
   await tap1(120, 115);
-  const panel = await pixel(1003, 100);
+  const panel = await pixel(1258, 100);
   check('the panel, from the menu', panel[0] < 90 && panel.join() !== wall, `${wall} ${panel}`);
   await tap1(80, 15);
   await tap1(120, 115);
-  check('and off again', (await pixel(1003, 100)).join() === wall);
+  check('and off again', (await pixel(1258, 100)).join() === wall);
 
   await run(`document.getElementById('screen').focus()`);
   for (const c of 'secret') await key(c, 'Key' + c.toUpperCase());
@@ -175,10 +175,10 @@ async function desktop() {                                     // Cat Lab OS und
   check('nothing of all that has reached the demo computer', !leaked.length && await run('catlab.demo.desktop.text') === '', JSON.stringify(leaked));
 
   await tap1(677, 645);                                        // the window of the server, and in it the only one that there is
-  await mouse('mouseMoved', 300, 318);
+  await mouse('mouseMoved', 300, 365);
   await sleep(200);
   await shot('26-over-a-server');
-  await tap1(300, 318);
+  await tap1(300, 365);
   await until('PICTURE on the screen', 5);
   check('a click on a server shows its screen', await shows() === 2);
   let h = await heard();
@@ -208,7 +208,7 @@ async function desktop() {                                     // Cat Lab OS und
   await run('catlab.demo.desktop.text = ""');
 
   let from = (await log()).length;
-  await tap1(284, 360);
+  await tap1(284, 296);
   check('"Show it" is there at once', (await log()).slice(from).includes('PICTURE') && await shows() === 2);
   await click('desk');
   await sleep(300);
@@ -229,19 +229,24 @@ async function desktop() {                                     // Cat Lab OS und
   // A second computer in the network, and from one to the other. Behind both of them is the demo
   await run(`(async () => {
     const { names } = await import('./demo.js'), n = catlab.network, { ask, answer, connect } = n, waiting = [];
-    n.ask = function (...a) { setTimeout(() => waiting.push(names('Another computer', 'another', '192.0.2.21')), 100); ask.apply(this, a); };
+    window.other = true;
+    n.ask = function (...a) { if (other) setTimeout(() => waiting.push(names('Another computer', 'another', '192.0.2.21')), 100); ask.apply(this, a); };
     n.answer = function (to) { const p = waiting.shift(); if (p) to.set(p); return p ? p.length : answer.call(this, to); };
-    n.connect = function (address, port) { connect.call(this, address === '192.0.2.21' ? '192.0.2.20' : address, port); };
+    n.connect = function (address, port) { connect.call(this, address === '192.0.2.21' && other ? '192.0.2.20' : address, port); };
     window.alone = () => Object.assign(n, { ask, answer, connect }); })()`);
-  await tap1(164, 360);
+  await tap1(164, 296);
   await sleep(2500);
   await mouse('mouseMoved', 640, 580);
   await sleep(200);
   await shot('31-two-servers');
   from = (await log()).length;
-  await tap1(300, 318);
+  await run('heard.length = 0');
+  await tap1(300, 365);
+  const early = await heard();
   await until('PICTURE on the screen: Another computer (192.0.2.21:5900)', 20, from);
-  check('a click on another server goes there', (await log()).slice(from).includes('another server was chosen'));
+  const said = (await log()).slice(from);
+  const order = ['connection to Demo computer (192.0.2.20:5900) ended', 'connected to Another computer', 'PICTURE'].map(t => said.indexOf(t));
+  check('a click on another server goes there, and shows nothing of the last one before', order[0] >= 0 && said.includes('another server was chosen') && order[1] > order[0] && order[2] > order[1] && !early.length, `${order} ${JSON.stringify(early)}`);
   await chord('d');
   from = (await log()).length;
   await click('server');
@@ -249,14 +254,46 @@ async function desktop() {                                     // Cat Lab OS und
   await click('server');
   await until('is ready,', 30, from);
   check('it stays with that one', (await log()).slice(from).includes('connected to Another computer') && !(await log()).slice(from).includes('connected to Demo'));
-  await tap1(164, 394);
+  await tap1(164, 296);
   await sleep(2500);
   from = (await log()).length;
-  await tap1(300, 352);
+  await tap1(300, 399);
+  await until('PICTURE on the screen: Demo computer', 20, from);
+  await chord('d');
+
+  // The list changes under the hand: the first row is the demo computer when the button goes down, and the other one when it goes up
+  await run('other = false');
+  await tap1(164, 296);
+  await sleep(2500);
+  await run('other = true');
+  from = (await log()).length;
+  await tap1(164, 296);
+  await mouse('mouseMoved', 300, 365);
+  await mouse('mousePressed', 300, 365, 1);
+  await sleep(2500);
+  await shot('33-the-list-changed-under-the-hand');
+  await mouse('mouseReleased', 300, 365);
+  await sleep(1500);
+  check('nobody gets to a server that he has not pressed', await shows() === 1 && !(await log()).slice(from).includes('another server was chosen'), (await log()).slice(from));
+
+  // The chosen one goes away, while the other one is still there
+  from = (await log()).length;
+  await tap1(300, 365);
+  await until('PICTURE on the screen: Another computer', 20, from);
+  await chord('d');
+  from = (await log()).length;
+  await run('other = false; catlab.demo.on = false; catlab.demo.on = true');
+  await sleep(150);
+  await tap1(300, 365);
+  await until('no picture: Another computer', 20, from);
+  await sleep(6000);
+  await shot('34-the-chosen-one-is-gone');
+  check('a chosen server that is gone: no other one takes its place', await shows() === 1 && !(await log()).slice(from).includes('connected to'), (await log()).slice(from));
+  await tap1(300, 365);
   await until('PICTURE on the screen: Demo computer', 20, from);
   await chord('d');
   await run('alone()');
-  await tap1(164, 394);
+  await tap1(164, 296);
   await sleep(2500);
 
   // What happens to the connection while the desktop is there
@@ -272,7 +309,7 @@ async function desktop() {                                     // Cat Lab OS und
   from = (await log()).length;
   await click('server');
   await sleep(300);
-  await tap1(300, 318);
+  await tap1(300, 365);
   await until('no VNC server runs on it', 20, from);
   await sleep(300);
   await shot('29-the-server-is-gone');
@@ -287,6 +324,8 @@ async function desktop() {                                     // Cat Lab OS und
 try {
   await send('Page.navigate', { url: page });
   await until('monitor:');
+  await run(`(() => { const log = document.getElementById('log'); window.lines = log.textContent;
+    new MutationObserver(all => { for (const m of all) for (const n of m.addedNodes) lines += n.textContent; }).observe(log, { childList: true }); })()`);
   await sleep(1200);
   await shot('1-start');
   await until('Waiting for the remote screen');
@@ -304,7 +343,7 @@ try {
   await sleep(2500);
   await shot('32-server-by-its-address');
   check('a server with an address in vnc.txt: the desktop stays, too', await shows() === 1);
-  await tap1(300, 318);
+  await tap1(300, 365);
   await until('PICTURE on the screen', 5, from);
   check('and a click on it shows its screen', await shows() === 2);
   await boot(`.replace(/^server =.*$/m, 'server = find').replace(/^desktop =.*$/m, 'desktop = no')`);
@@ -375,6 +414,8 @@ try {
   check('what was typed is still there', await run('catlab.demo.desktop.text') === 'Hello');
 
   from = (await log()).length;
+  await run(`(() => { window.hints = []; const f = document.getElementById('focus').firstElementChild;
+    new MutationObserver(() => hints.push(f.textContent)).observe(f, { childList: true, characterData: true, subtree: true }); })()`);
   await click('server');
   await until('no VNC server runs on it', 20, from);
   await sleep(500);
@@ -382,6 +423,23 @@ try {
   await click('server');
   await until('PICTURE on the screen', 30, from);
   check('the server off and on again', true);
+  const hints = await run('hints');
+  check('and the page never says that it is starting', hints.length > 1 && !hints.some(t => t.includes('starting')), JSON.stringify(hints));
+
+  // Also with "desktop = no": who has clicked on a server that is gone keeps the desktop when it comes back
+  from = (await log()).length;
+  await click('server');
+  await until('no VNC server runs on it', 20, from);
+  await sleep(300);
+  await tap1(300, 365);
+  await sleep(5000);                                           // time enough for it to fail
+  await click('server');
+  await until('is ready,', 30, from);
+  await sleep(1000);
+  check('after a click on a server that was gone, the desktop stays when it is back', await shows() === 1 && !(await log()).slice(from).includes('PICTURE'));
+  await click('desk');
+  await sleep(300);
+  check('and "Remote screen" is there at once', await shows() === 2);
 
   from = (await log()).length;
   await click('power');
@@ -418,7 +476,7 @@ try {
   await run('document.exitFullscreen()');
   await boot(`.replace(/^keyboard =.*$/m, 'keyboard = cat')`);
   await until('there is no keyboard', 10, from);
-  await sleep(1500);
+  await sleep(6000);
   await shot('10-mistake-on-the-card');
   await boot(`.replace(/^keyboard =.*$/m, 'keyboard = us').replace(/^resolution =.*$/m, 'resolution =').replace(/^stats =.*$/m, 'stats = no')`);
   await until('PICTURE on the screen', 30, from);
@@ -519,6 +577,14 @@ try {
   await sleep(300);
   check('a finger drags a window', await red(198, 187));
   await shot('30-phone-desktop');
+  await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await spot(753, 645)] });
+  await sleep(100);
+  await send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await sleep(300);
+  const cancelled = !await red(872, 439);
+  const icon = await spot(753, 645);
+  await tap(icon.x, icon.y);
+  check('a finger that the browser takes away opens nothing, a tap does', cancelled && await red(872, 439), `${cancelled}`);
   await run('scrollTo(0, 0)');
   const d = await box('desk');
   await until('is ready,', 20, from);

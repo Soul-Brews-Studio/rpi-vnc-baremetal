@@ -185,10 +185,10 @@ let turned = 0;                                                // of the wheel: 
 function point(e, wheel = 0) {
   const r = screen.getBoundingClientRect();
   const part = (v, size) => Math.round(Math.max(0, Math.min(1, v / size)) * 32767);
-  const x = part(e.clientX - r.left, r.width), y = part(e.clientY - r.top, r.height), buttons = e.type === 'pointercancel' ? 0 : e.buttons & 7;
+  const x = part(e.clientX - r.left, r.width), y = part(e.clientY - r.top, r.height), buttons = e.buttons & 7;
   machine?._usb_report(0, 6, buttons | x << 8 | y << 24, y >> 8 | (wheel & 255) << 8);
 }
-for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) {
+for (const name of ['pointerdown', 'pointermove', 'pointerup']) {
   screen.addEventListener(name, e => {
     if (!e.isPrimary) return;
     if (name === 'pointerdown') {
@@ -199,8 +199,10 @@ for (const name of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'])
     point(e);
   });
 }
-// Outside of the screen the browser has a pointer of its own: so ours goes, as if the mouse was unplugged
-screen.addEventListener('pointerleave', e => { if (e.isPrimary) machine?._usb_report(0, 0, 0, 0); });
+// Outside of the screen the browser has a pointer of its own: so ours goes, as if the mouse was unplugged. The same when the browser takes
+// a finger away from us, to move the page: its button goes up, but that is no click
+for (const name of ['pointerleave', 'pointercancel'])
+  screen.addEventListener(name, e => { if (e.isPrimary) machine?._usb_report(0, 0, 0, 0); });
 screen.addEventListener('contextmenu', e => e.preventDefault());
 screen.addEventListener('wheel', e => {
   if (document.activeElement !== screen) return;               // then it moves the page
