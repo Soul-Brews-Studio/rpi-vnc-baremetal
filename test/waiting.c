@@ -68,6 +68,8 @@ static const struct one {
       "Anna\xe2\x80\x99s Mac (192.0.2.20:5900) The computer is there, but no VNC server runs on it", 2, AGAIN },
     { "logged in", { .port = 5900 }, { ONLINE, .server = "mac.local:5901", .reason = "old", .connected = true, .seconds = 3 },
       "Connected", "mac.local:5901 Its first picture is on the way", 3, NO_TROUBLE },
+    { "the picture is there, but the desktop stays", { .desktop = true }, { ONLINE, .server = "mac.local:5901", .connected = true, .complete = true },
+      "Connected", "mac.local:5901 Its picture is ready", 4, NO_TROUBLE },
     { "start in vnc.txt", { .start = true }, { ONLINE, .server = "mac.local:5900" },
       "Waiting for the remote screen", "mac.local:5900 Connecting \"start\" in vnc.txt does nothing in this version", 2, NO_TROUBLE },
     { "dns in vnc.txt, but no fixed address", { .idle_dns = true }, { ONLINE, .server = "mac.local:5900" },
@@ -91,9 +93,9 @@ static void every_situation(void)                              // what holds for
 {
     static const char *const errors[] = { "", "vnc.txt, line 2: stats is yes or no", "There is no vnc.txt on the SD card" };
     int bad = 0;
-    for (int bits = 0; bits < 256 * 3 * 2; bits++) {
-        struct settings s = { .wifi = bits & 1, .start = bits & 2, .idle_dns = bits >= 256 * 3 };
-        struct situation now = { .port = bits & 4, .cable = bits & 8, .connected = bits & 16, .seconds = bits };
+    for (int bits = 0; bits < 256 * 3 * 2 * 2; bits++) {
+        struct settings s = { .wifi = bits & 1, .start = bits & 2, .idle_dns = bits / (256 * 3) & 1 };
+        struct situation now = { .port = bits & 4, .cable = bits & 8, .connected = bits & 16, .complete = bits >= 256 * 3 * 2, .seconds = bits };
         strcpy(s.error, errors[bits / 256 % 3]);
         if (bits & 32) strcpy(now.address, "198.51.100.254");
         if (bits & 64) strcpy(now.server, "a computer with quite a long name (198.51.100.253:5900)");
@@ -101,10 +103,11 @@ static void every_situation(void)                              // what holds for
         struct waiting w;
         waiting_words(&w, &s, &now, said, sizeof said);
         const char *wrong = NULL, *got = words(&w);
-        if (!w.title || !*w.title || w.count < 1 || w.count > WAITING_LINES || w.step < 0 || w.step > 3) wrong = "a strange shape";
+        if (!w.title || !*w.title || w.count < 1 || w.count > WAITING_LINES || w.step < 0 || w.step > 4) wrong = "a strange shape";
         else if ((s.wifi && !*s.error && (!now.port || !now.cable)) != !!strstr(got, "version has no Wi-Fi")) wrong = "Wi-Fi";
         else if ((s.start && !*s.error) != !!strstr(got, "\"start\"")) wrong = "start";
         else if ((s.idle_dns && !*s.error) != !!strstr(got, "\"dns\"")) wrong = "dns";
+        else if ((w.step == 4) != (now.port && now.cable && *now.address && now.connected && now.complete)) wrong = "step";
         else if ((*s.error || !now.port || !now.cable) != (w.trouble == STUCK)) wrong = "trouble";
         char log[3000];                                        // the title and all lines but the empty ones
         snprintf(log, sizeof log, "%s:", w.title);
@@ -113,7 +116,7 @@ static void every_situation(void)                              // what holds for
         if (!wrong && strcmp(said, log)) wrong = "other words for the log";
         if (wrong && bad++ < 5) printf("FAILED situation %d: got %s in \"%s\"\n", bits, wrong, got);
     }
-    if (!bad) printf("ok 1536 situations: a title, some lines, a word about Wi-Fi, start and dns, the same words in the log\n");
+    if (!bad) printf("ok 3072 situations: a title, some lines, a word about Wi-Fi, start and dns, the same words in the log\n");
     failed |= bad > 0;
 }
 

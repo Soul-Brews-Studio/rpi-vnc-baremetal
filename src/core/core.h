@@ -33,6 +33,7 @@ struct settings {
     uint8_t address[4], mask[4], gateway[4], dns[4];       // gateway and dns: 0.0.0.0 when they are not given
     int width, height;              // of the monitor; 0: its own choice
     char keyboard[64];              // "us", or two of them like "us,th"
+    bool desktop;                   // the desktop stays until somebody asks for the picture
     bool wifi, start;               // were filled in, but this version has neither: the waiting screen and the log say so
     bool idle_dns;                  // dns was filled in, but with DHCP the network names its own: they say that, too
     char error[200];                // the first thing in the file that makes no sense, in words for the screen; empty: all is well
@@ -115,6 +116,7 @@ enum icon { ICON_PLUG, ICON_PIN, ICON_FIND, ICON_SCREEN, ICON_CHECK, ICON_CROSS 
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha);
 void paint_cat(struct canvas *c, int x, int y, int high);       // black ink, on something bright; its width is 452/700 of its height
 void paint_badge(struct canvas *c, int x, int y, int size);    // its head in a small white square, for places where all of it would be too small
+void paint_pointer(struct canvas *c, int x, int y, int size);  // the arrow of the mouse: its tip is at x, y, and "size" is its height
 int paint_width(const char *t, size_t n, int size, bool bold);                                     // of its first n bytes, in pixels
 int paint_text(struct canvas *c, int x, int y, int size, bool bold, uint32_t color, const char *t);        // y: where letters stand; returns the end
 void paint_box(struct canvas *c, struct rect r, int radius, uint32_t top, uint32_t bottom, int alpha);
@@ -130,6 +132,7 @@ struct situation {
     char server[160];               // whom we show, or try to; empty: still looking for one
     char reason[200];               // why there is no picture; empty: nothing went wrong yet
     bool connected;                 // logged in, the first picture is on its way
+    bool complete;                  // ... and it is there
     unsigned seconds;               // how long we have been waiting
 };
 #define WAITING_LINES 5
@@ -137,32 +140,79 @@ enum trouble { NO_TROUBLE, AGAIN, STUCK };                 // it did not work, b
 struct waiting {
     const char *title, *lines[WAITING_LINES];              // "": a gap. They may point into the settings and the situation
     int count;
-    int step;                       // of the four to a picture, which one goes on: 0 cable, 1 address, 2 server, 3 picture
+    int step;                       // of the four to a picture, which one goes on: 0 cable, 1 address, 2 server, 3 picture; 4: all done
     enum trouble trouble;
 };
 // said: the same words in one line for the log, without this Pi's address and the time
 void waiting_words(struct waiting *w, const struct settings *s, const struct situation *now, char *said, size_t size);
 
-// ---- desk.c: Cat Lab OS, the look of this Pi
+struct found { char name[64]; uint8_t address[4]; int port; };                                     // name: UTF-8 as announced
 
-struct desk {
+// ---- shell.c: the desktop of Cat Lab OS under a hand: windows, dock, menu
+
+enum { WINDOW_CABLE, WINDOW_ADDRESS, WINDOW_SERVER, WINDOW_PICTURE, WINDOW_ABOUT, WINDOWS };       // the first four have an icon in the dock
+struct load { unsigned cpu, celsius, used, memory, rate; };                                        // %, MB, MB, KB/s
+struct desk {                       // what there is to show. It must stay as it is until the desktop has been drawn again
     const struct canvas *wall;      // a picture as large as the monitor, or NULL
     struct waiting words;
     const char *address;            // of this Pi, or empty
-    unsigned seconds;               // how long we have been waiting
+    unsigned seconds;               // how long we have been waiting, or connected
+    bool port, cable, fixed;        // the network port works; its cable is in; the address is from vnc.txt
+    uint64_t received;              // bytes from the server since the start ...
+    unsigned rate;                  // ... and KB/s now
+    const struct found *servers;    // that one can click on
+    int count, current;             // how many; which of them is connected, or -1
+    bool looking, nobody;           // asking for them right now; asked, and nobody has answered
+    bool connected, ready;          // logged in; its picture is complete
+    bool view_only;
+    const char *name;               // of the remote computer, when connected
+    int w, h;                       // of its screen
+    const struct load *load;        // for the panel, or NULL: it is off
 };
-struct load { unsigned cpu, celsius, used, memory, rate; };                                        // %, MB, MB, KB/s
+enum part { SPOT_NONE, SPOT_LOGO, SPOT_ITEM, SPOT_TILE, SPOT_CLOSE, SPOT_MINIMISE, SPOT_ENLARGE, SPOT_TITLE, SPOT_BODY, SPOT_ROW, SPOT_LOOK,
+            SPOT_SHOW };
+struct spot { enum part part; int n; };                    // n: of the item, the icon or the server; of the others, their window
+struct shell {
+    int w, h;                       // of the monitor
+    struct window { int x, y; bool open, docked, large; } windows[WINDOWS];
+    int order[WINDOWS];             // from the back to the front, also of those that are not open
+    int x, y, buttons;              // of the pointer
+    bool pointer;                   // there is one: the caller says so
+    bool menu;
+    struct spot over, pressed;      // where the pointer is, and where it was when the button went down
+    struct spot focus;              // what Enter would press
+    uint32_t key;                   // that is down
+    int grab_x, grab_y;             // where the hand holds the window that it drags
+    int row;                        // the server that ASK_SERVER is about
+    bool used;                      // somebody has clicked. The caller may forget it
+    bool changed, all;              // the desktop has to be drawn again; also the windows behind the first one
+    bool moved;                     // ... or only the pointer
+    struct rect arrow;              // where the pointer was drawn
+    const struct canvas *wall;      // the picture that was drawn last
+};
+enum ask { ASK_NOTHING, ASK_SERVER, ASK_LOOK, ASK_PICTURE, ASK_PANEL };                            // what somebody wants from the program
+void shell_start(struct shell *s, int w, int h);
+void shell_news(struct shell *s);                          // *d is new
+enum ask shell_pointer(struct shell *s, const struct desk *d, int x, int y, int buttons);          // as struct mouse sends them
+enum ask shell_key(struct shell *s, const struct desk *d, uint32_t keysym, bool down);             // Tab, arrows, Enter, Esc
+void shell_open(struct shell *s, int window);              // ... or brings it to the front
+
+// ---- desk.c: how it looks
+
 void desk_start(struct canvas *c, unsigned ms, bool first);        // the first seconds after power-on; first: all of it, and not only the bar
-void desk_draw(struct canvas *c, const struct desk *d);    // all but what moves
-// What moves: draws it into c, over what desk_draw has made, which is in "still". Says what is new: *a and *b. ms: any clock
-void desk_move(struct canvas *c, const struct canvas *still, const struct desk *d, unsigned ms, struct rect *a, struct rect *b);
+// All but what moves. behind: a canvas of the same size, which keeps the windows behind the first one: so a drag costs one window only.
+// Without memory for it: c itself, but then s->all has to be true each time
+void desk_draw(struct canvas *c, struct canvas *behind, const struct desk *d, struct shell *s);
+bool desk_busy(const struct desk *d);                      // something goes on, so something moves
+// What moves, and the pointer: draws them into c, over what desk_draw has made, which is in "still". Says what is new. ms: any clock
+#define DESK_MOVES 4
+void desk_move(struct canvas *c, const struct canvas *still, const struct desk *d, struct shell *s, unsigned ms, struct rect new_parts[DESK_MOVES]);
 struct rect desk_panel_place(const struct canvas *c);
 void desk_panel(struct canvas *c, const struct load *l);   // over what is there: draw that again first
 
 // ---- find.c: names on the local network (mDNS, RFC 6762): VNC servers that announce themselves as "_rfb._tcp", and NAME.local
 
 #define FIND_PORT 5353              // and the address 224.0.0.251; asked from any other port, the answers come straight back to us
-struct found { char name[64]; uint8_t address[4]; int port; };                                     // name: UTF-8 as announced
 struct finder;                      // collects what comes in, in any order and in several packets
 // host: "NAME.local" or NULL for VNC servers. name: the one of them that has to get in, however many there are; or NULL
 struct finder *find_new(const char *host, const char *name);
@@ -179,6 +229,7 @@ bool find_same_name(const char *a, const char *b);         // a Mac calls itself
 struct keys {
     void (*key)(void *ctx, uint32_t keysym, bool down);
     void (*stats)(void *ctx);                              // Ctrl+Alt+S; it is not sent as a key
+    void (*desk)(void *ctx);                               // Ctrl+Alt+D, the same; all keys have been let go before
     void *ctx;
     const struct keymap *map[2];
     int group;                                             // which of the two; Alt+Shift changes
@@ -192,6 +243,7 @@ bool keys_init(struct keys *k, const char *layout);        // fills in map; key,
 void keys_report(struct keys *k, int keyboard, uint8_t modifiers, const uint8_t usages[6], uint32_t ms);
 void keys_repeat(struct keys *k, uint32_t ms);             // now and then: sends a key that stays down again
 void keys_unplugged(struct keys *k, int keyboard);         // lets go of what it held
+void keys_let_go(struct keys *k);                          // of all that are down: the next ones are for somebody else
 uint8_t keys_lights(const struct keys *k);                 // bit 0 Num Lock, bit 1 Caps Lock: as USB wants it
 
 // ---- mouse.c, hid.c: mice, tablets and touch screens
@@ -202,6 +254,7 @@ struct mouse {
     void *ctx;                                             // 8 and 16 the wheel (away from the hand, and back), 32 and 64 sideways
     int w, h, x, y, buttons;                               // buttons: all that are down, on whichever device
     bool moved;                                            // since the last send
+    bool there;                                            // it has moved, and was not unplugged since: somebody wants to see a pointer
     int device;                                            // whose report comes next, 0 to POINTERS - 1: set it before each of them
     struct held {
         uint8_t buttons, others;                           // others: how many reports in a row were of other fingers

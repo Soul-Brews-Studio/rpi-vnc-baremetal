@@ -15,6 +15,9 @@ void let_others(unsigned ms = 0);                                          // wo
 // ---- view.cpp
 
 [[noreturn]] void view(const struct settings *s);
+enum { SHOWS_START, SHOWS_DESKTOP, SHOWS_REMOTE };
+int view_shows(void);                                                      // what is on the monitor. This and the next one: for the web page
+void view_remote(void);                                                    // as if somebody had clicked "Show it"
 
 // ---- art.S: the pictures behind the window, made by tools/make-art.py
 

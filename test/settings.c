@@ -51,6 +51,7 @@ static const char *describe(const struct settings *s)          // only what is n
     if (s->port != 5900) SAY("port=%d ", s->port);
     if (s->view_only) SAY("view_only ");
     if (s->stats) SAY("stats ");
+    if (s->desktop) SAY("desktop ");
     if (*s->user) SAY("user=%s ", s->user);
     if (*s->password) SAY("password=%s ", s->password);
     if (s->fixed) SAY("address=%s/%s ", dotted(s->address), dotted(s->mask));
@@ -102,7 +103,7 @@ static const char *card(size_t *size)                          // ../card/vnc.tx
 static void files(void)
 {
     static const char *const names[] = { "server", "port", "user", "password", "view_only", "address", "gateway", "dns",
-                                         "resolution", "keyboard", "stats" };
+                                         "resolution", "keyboard", "stats", "desktop" };
     static char got[300], windows[20000];
     struct settings s;
     size_t size, n = 0;
@@ -132,8 +133,8 @@ static void files(void)
     TRY("everything filled in",
         "server = 192.0.2.20\nport = 5901\nuser = anna\npassword = secret\nview_only = yes\nwifi = cafe\n"
         "wifi_password = 12345678\nwifi_country = TH\naddress = 192.0.2.10/24\ngateway = 192.0.2.1\ndns = 198.51.100.53\n"
-        "resolution = 1280x720\nkeyboard = us,th\nstats = yes\nstart = /usr/bin/x\n",
-        "server=192.0.2.20 port=5901 view_only stats user=anna password=secret address=192.0.2.10/255.255.255.0 "
+        "resolution = 1280x720\nkeyboard = us,th\nstats = yes\ndesktop = yes\nstart = /usr/bin/x\n",
+        "server=192.0.2.20 port=5901 view_only stats desktop user=anna password=secret address=192.0.2.10/255.255.255.0 "
         "gateway=192.0.2.1 dns=198.51.100.53 resolution=1280x720 keyboard=us,th wifi start ");
     settings_read(&s, NULL, 0);
     check("no file", describe(&s), "ERROR There is no vnc.txt on the SD card");
@@ -161,6 +162,8 @@ static void forgiving(void)
         "stats ERROR vnc.txt, line 6: there is no setting \"prot\"");
     TRY("no line end at the end", "port = 5901", "port=5901 ");
     TRY("spaces and capitals", "  Server=mac.local  \n\tView_Only =  YES\n", "server=mac.local view_only ");
+    TRY("the desktop", "desktop = yes\n", "desktop ");
+    TRY("... and not", "desktop = yes\ndesktop = no\n", "");
     TRY("tabs", "\tstats\t=\tyes\t\n", "stats ");
     TRY("a password with = and #", "password = a=b#c\n", "password=a=b#c ");
     TRY("spaces inside of a password", "password =  a  b \n", "password=a  b ");
@@ -181,6 +184,7 @@ static void mistakes(void)
     TRY("only the first mistake is told, and the other lines count", "a = 1\nresolution = 640x480\nb = 2\n",
         "resolution=640x480 ERROR vnc.txt, line 1: there is no setting \"a\"");
     refuse("stats", "on|1|true|y", "stats is yes or no");
+    refuse("desktop", "on|1|maybe", "desktop is yes or no");
     refuse("View_Only", "yes no", "View_Only is yes or no");
     refuse("port", "0|65536|59000000|-1|5900x|590:|vnc|18446744073709557516", "port is a number, usually 5900");
     TRY("the smallest port", "port = 1\n", "port=1 ");

@@ -1,5 +1,5 @@
 # Makes kernel8-rpi4.img in the current directory. Called by ../../build, which says where everything is: LAB, CIRCLEHOME, ZLIB
-CORE = auth cat desk find hid keymaps keys mouse paint rfb scale settings shapes text waiting zrle
+CORE = auth cat desk find hid keymaps keys mouse paint rfb scale settings shapes shell text waiting zrle
 PI = art main net screen usb view
 INFLATE = adler32 inffast inflate inftrees zutil
 

@@ -62,9 +62,12 @@ compile -std=gnu++20 -fno-exceptions -fno-rtti "$here/pi.cpp"
 # The memory has one size from the start: 133 MB of it are for the largest remote screen, as on the Pi.
 "${emcc%cc}++" -O3 -fno-exceptions "${objs[@]}" art.o -o "$out/viewer.js" --no-entry \
   -sMEMORY64=2 -sASYNCIFY -sASYNCIFY_REMOVE=inflate,inflateInit_,inflateEnd \
-  -sINITIAL_MEMORY=192MB -sALLOW_MEMORY_GROWTH=0 -sSTACK_SIZE=256KB -sENVIRONMENT=web -sFILESYSTEM=0 \
+  -sINITIAL_MEMORY=256MB -sALLOW_MEMORY_GROWTH=0 -sSTACK_SIZE=256KB -sENVIRONMENT=web -sFILESYSTEM=0 \
   -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=viewer -sEXPORTED_RUNTIME_METHODS=HEAPU8
-cp "$here"/{index.html,style.css,cat.png,icon.png,page.js,board.js,demo.js} "$lab/card/vnc.txt" "$out/"
+cp "$here"/{index.html,style.css,cat.png,icon.png,page.js,board.js,demo.js} "$out/"
+# The card of the page is the real one, but its desktop stays: a visitor wants to try it
+sed 's/^desktop = no$/desktop = yes/' "$lab/card/vnc.txt" > "$out/vnc.txt"
+grep -qx 'desktop = yes' "$out/vnc.txt"
 
 # The licences of everything that is in viewer.js and viewer.wasm. The mark at the start tells browsers that it is UTF-8
 part() { printf '\n\n======== %s ========\n\n' "$1"; cat; }

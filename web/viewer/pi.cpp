@@ -318,6 +318,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE void usb_report(bool keyboard, int size, uint32_
     memcpy(e->data + 4, &high, 4);
 }
 
+extern "C" EMSCRIPTEN_KEEPALIVE int on_screen(void) { return view_shows(); }
+extern "C" EMSCRIPTEN_KEEPALIVE void show_remote(void) { view_remote(); }
+
 void usb_start(const struct keys *)
 {
     say("input: the keyboard of this browser (keyboard)");
@@ -331,7 +334,8 @@ bool usb_events(struct keys *k, struct mouse *m)
         const struct event *e = &queue[taken % QUEUE];
         m->device = 0;
         if (e->keyboard) keys_report(k, 0, e->data[0], e->data + 2, now());
-        else hid_read(&tablet, e->data, e->size, m);
+        else if (e->size) hid_read(&tablet, e->data, e->size, m);
+        else mouse_unplugged(m, 0);
     }
     return true;
 }

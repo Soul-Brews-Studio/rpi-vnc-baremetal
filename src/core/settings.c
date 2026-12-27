@@ -141,6 +141,7 @@ static void set(const struct line *l)
     else if (is(l, "resolution")) resolution(l);
     else if (is(l, "keyboard")) words(l, s->keyboard, sizeof s->keyboard);
     else if (is(l, "stats")) yes_or_no(l, &s->stats);
+    else if (is(l, "desktop")) yes_or_no(l, &s->desktop);
     else if (is(l, "wifi")) s->wifi |= *l->value != 0;
     else if (is(l, "start")) s->start |= *l->value != 0;
     else if (!is(l, "wifi_password") && !is(l, "wifi_country"))
