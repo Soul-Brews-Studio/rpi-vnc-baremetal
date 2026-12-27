@@ -6,12 +6,17 @@ import { Cable } from './cable.js';
 const $ = id => document.getElementById(id);
 const screen = $('screen'), power = $('power'), state = $('state'), log = $('log'), bar = $('bar');
 const measured = window.measured = { pictures: 0 };            // times in ms since the click; tests read this
+const size = (new URLSearchParams(location.search).get('size') ?? '1280x720').split('x').map(Number);
+let listening = false;                                          // the Pi has found its keyboard and mouse
+let over = false;                                              // the emulator has stopped, and does not come back
 
 const FILES = { 'kernel8-rpi4.img': 'the kernel', 'bcm2711-rpi-4-b.dtb': 'the device tree', 'vnc.txt': 'the settings', 'qemu-system-aarch64.wasm': 'the emulator' };
 
-function command(w, h) {                                       // as tools/power-on.sh does it
+// As tools/power-on.sh does it, but for -icount: the clock of the Pi goes on by 8 ns with each instruction (and by itself while the Pi has nothing
+// to do). A busy computer makes the whole Pi slower, not the Pi late: otherwise it gave up on servers that had answered in time.
+function command(w, h) {
   return ['-M', 'raspi4b', '-kernel', '/kernel8-rpi4.img', '-dtb', '/bcm2711-rpi-4-b.dtb', '-initrd', '/vnc.txt', '-append', 'socmaxtemp=78 ',
-    '-accel', 'tcg,tb-size=64', '-global', `bcm2835-fb.xres=${w}`, '-global', `bcm2835-fb.yres=${h}`,
+    '-accel', 'tcg,tb-size=64', '-icount', 'shift=3', '-global', `bcm2835-fb.xres=${w}`, '-global', `bcm2835-fb.yres=${h}`,
     '-netdev', 'hubport,id=cable,hubid=0', '-net', 'nic,model=bcm2838-genet,netdev=cable,macaddr=00:00:5e:00:53:01',
     '-device', 'qemu-xhci,id=xhci,bus=pcie.1,msi=off,msix=off,p2=1,p3=0', '-device', 'usb-hub,bus=xhci.0,port=1',
     '-device', 'usb-kbd,id=keyboard,bus=xhci.0,port=1.1', '-device', 'usb-tablet,id=tablet,bus=xhci.0,port=1.2',
@@ -60,43 +65,62 @@ async function start() {
   time('loaded');
   bar.hidden = true;
   state.textContent = 'Starting the emulator';
-  const [w, h] = (new URLSearchParams(location.search).get('size') ?? '1280x720').split('x').map(Number);
   const { default: qemu } = await import('./qemu-system-aarch64.js');
-  let end;
+  $('off').textContent = 'The Pi is starting';
   const pi = await qemu({
-    arguments: command(w, h),
+    arguments: command(...size),
     wasmBinary: files['qemu-system-aarch64.wasm'],
     print: line => {
       time('serial');
       if (line.includes('PICTURE on the screen')) { time('desktop'); screen.classList.add('picture'); }
+      if (line.includes('(points at a place)')) listening = true;
       if (line.includes('ended after')) screen.classList.remove('picture');
       write(line.replace(/\r/g, ''));
     },
     printErr: line => {                                        // our end of the cable gets its plug right after this warning
-      if (!line.includes('hub 0 is not connected')) write('emulator: ' + line, true);
+      if (line.includes('hub 0 is not connected')) return;
+      write('emulator: ' + line, true);
+      if (line.startsWith('worker sent an error')) stopped();  // one of its threads has crashed
     },
-    onExit: code => { end = code; },
+    onAbort: stopped,
     preRun: [m => { for (const f of Object.keys(FILES).slice(0, 3)) m.FS.writeFile('/' + f, files[f]); }],
   });
   time('emulator');
   window.pi = pi;
+  if (over) return;
   state.textContent = 'The Pi is on. Its first picture needs a moment.';
   picture(pi, time);
   network(pi);
   hands(pi);
-  const watch = setInterval(() => {
-    if (end === undefined) return;
-    clearInterval(watch);
-    state.textContent = 'The emulator has stopped. Load the page again to start it once more.';
-  }, 500);
+  let ticks = 0, silent = 0;
+  setInterval(() => {                                          // QEMU can also end by itself, as with a command line that it does not like
+    const now = pi._page_ticks();
+    silent = now === ticks ? silent + 1 : 0;
+    measured.silent = Math.max(measured.silent ?? 0, silent);
+    ticks = now;
+    if (silent >= 30) stopped();                               // not by the clock: a computer that slept has not lost its Pi
+  }, 1000);
+}
+
+function stopped() {
+  if (over) return;
+  over = true;
+  $('off').textContent = 'The emulator has stopped';
+  $('off').hidden = false;
+  $('typing').hidden = bar.hidden = true;
+  state.textContent = 'The emulator has stopped. If it said why, that is below, at the serial port.';
+  power.textContent = 'Load the page again';
+  power.disabled = false;
 }
 
 function picture(pi, time) {
   const context = screen.getContext('2d', { alpha: false }), recent = [];
-  let image;
+  let image, most = 0;
   const look = () => {
+    if (over) return;
     requestAnimationFrame(look);
-    if (pi._page_look() !== 1) return;
+    const news = pi._page_look();
+    if (news < 1 || news === 1 && !measured.picture) return;   // the Pi begins with a black picture, for seconds: that is not yet one
     const w = pi._page_width(), h = pi._page_height(), at = Number(pi._page_picture());
     if (image?.width !== w || image.height !== h) {
       screen.width = w;
@@ -112,9 +136,17 @@ function picture(pi, time) {
   };
   look();
   setInterval(() => {
+    if (over) return;
     while (recent.length && recent[0] < performance.now() - 5000) recent.shift();
-    if (measured.picture) state.textContent = `The Pi is on. New pictures: ${(recent.length / 5).toFixed(1)} each second.${measured.desktop ? '' : ' The desktop of the demo computer takes about a minute.'}`;
     measured.rate = recent.length / 5;
+    if (!measured.picture) return;
+    const there = screen.classList.contains('picture'), left = window.cable.waiting;
+    most = there || !left ? 0 : Math.max(most, left);
+    bar.hidden = most < 1e5;                                   // less than that is only the greeting
+    bar.value = 1 - left / most || 0;
+    state.textContent = there ? `The Pi is on. New pictures: ${measured.rate.toFixed(1)} each second.`
+      : !bar.hidden ? `The first picture of the demo computer: ${((most - left) / 1e3).toFixed(0)} of ${(most / 1e3).toFixed(0)} kB have reached the Pi.`
+      : 'The Pi is on. The desktop of the demo computer comes after about one minute, on a busy computer after three or more.';
   }, 1000);
 }
 
@@ -129,7 +161,10 @@ function network(pi) {
     return true;
   });
   window.cable = cable;
-  setInterval(() => {
+  const ticker = new Worker('ticker.js');
+  ticker.onmessage = () => {
+    if (over) return;
+    ticker.postMessage(0);
     for (let at; (at = Number(pi._page_frame_from_pi()));) {
       const frame = u8.slice(at + 4, at + 4 + length(at).getUint32(0, true));
       pi._page_frame_done();
@@ -137,7 +172,8 @@ function network(pi) {
     }
     if (cable.waiting < 1e5) cable.demo.tick();
     cable.run();
-  }, 4);
+  };
+  ticker.postMessage(0);
 }
 
 // The numbers that Linux gives to keys, by the place on the keyboard: rows of neighbours
@@ -151,12 +187,30 @@ row(71, 'Numpad7 Numpad8 Numpad9 NumpadSubtract Numpad4 Numpad5 Numpad6 NumpadAd
 row(96, 'NumpadEnter ControlRight NumpadDivide - AltRight - Home ArrowUp PageUp ArrowLeft ArrowRight End ArrowDown PageDown Insert Delete');
 row(125, 'MetaLeft MetaRight ContextMenu');
 
+// Letters without keys, from the keyboard on a phone: the keys that somebody with a US keyboard would press
+const TYPED = {};
+const typed = (codes, plain, shifted) => codes.split(' ').forEach((c, i) => { TYPED[plain[i]] = [c]; if (shifted) TYPED[shifted[i]] = ['ShiftLeft', c]; });
+typed(letters('ABCDEFGHIJKLMNOPQRSTUVWXYZ'), 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+typed('Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal BracketLeft BracketRight Backslash Semicolon Quote Backquote Comma Period Slash',
+  "1234567890-=[]\\;'`,./", '!@#$%^&*()_+{}|:"~<>?');
+typed('Space Enter Backspace Tab', ' \n\b\t');
+
 function hands(pi) {
-  const held = new Set();
+  const KEY = 0, POINT = 1, BUTTON = 2;                        // as in page.c
+  const waiting = [], held = new Set(), soft = $('soft');
+  // The Pi takes them as fast as it can, and nothing may get lost: a key that never goes up is typed for ever
+  const give = () => { while (waiting.length && !over && pi._page_event(...waiting[0])) waiting.shift(); };
+  const put = (what, a, b, c = 0, d = 0) => {
+    if (!listening) return;                                    // as on a real Pi: nobody has seen it
+    if (what === POINT && waiting.at(-1)?.[0] === POINT) waiting.pop();
+    waiting.push([what, a, b, c, d]);
+    give();
+  };
+  setInterval(give, 20);
   const key = (code, down) => {
     if (!CODES[code]) return false;
     down ? held.add(code) : held.delete(code);
-    pi._page_key(CODES[code], down ? 1 : 0);
+    put(KEY, CODES[code], down ? 1 : 0);
     return true;
   };
   screen.addEventListener('keydown', e => {
@@ -164,29 +218,58 @@ function hands(pi) {
     if (e.repeat || key(e.code, true)) e.preventDefault();
   });
   screen.addEventListener('keyup', e => { if (key(e.code, false)) e.preventDefault(); });
-  screen.addEventListener('blur', () => { for (const code of [...held]) key(code, false); });
+  const release = () => { for (const code of [...held]) key(code, false); };
+  screen.addEventListener('blur', release);
+
+  // A phone opens its keyboard only for a text field
+  $('typing').hidden = false;
+  $('typing').onclick = () => soft.focus({ preventScroll: true });
+  const type = text => {
+    for (const c of text) {
+      const codes = TYPED[c] ?? [];
+      for (const code of codes) key(code, true);
+      for (const code of codes.toReversed()) key(code, false);
+    }
+  };
+  for (const down of [true, false]) {
+    soft.addEventListener(down ? 'keydown' : 'keyup', e => {   // it may be a real keyboard; 229: "the text comes by itself"
+      if (e.keyCode !== 229 && (e.repeat || key(e.code, down))) e.preventDefault();
+    });
+  }
+  soft.addEventListener('beforeinput', e => {
+    type(e.inputType === 'deleteContentBackward' ? '\b' : e.inputType === 'insertLineBreak' ? '\n' : e.data ?? '');
+    e.preventDefault();
+  });
+  soft.addEventListener('blur', release);
   const point = e => {
     const r = screen.getBoundingClientRect(), at = (v, from, size) => Math.max(0, Math.min(32767, Math.round((v - from) / size * 32767)));
-    pi._page_point(at(e.clientX, r.left, r.width), at(e.clientY, r.top, r.height), 32767, 32767);
+    put(POINT, at(e.clientX, r.left, r.width), at(e.clientY, r.top, r.height), 32767, 32767);
   };
   screen.addEventListener('pointermove', point);
-  screen.addEventListener('pointerdown', e => { screen.focus(); screen.setPointerCapture(e.pointerId); point(e); pi._page_button(e.button, 1); e.preventDefault(); });
-  screen.addEventListener('pointerup', e => { point(e); pi._page_button(e.button, 0); });
+  screen.addEventListener('pointerdown', e => { if (document.activeElement !== soft) screen.focus(); screen.setPointerCapture(e.pointerId); point(e); put(BUTTON, e.button, 1); e.preventDefault(); });
+  screen.addEventListener('pointerup', e => { point(e); put(BUTTON, e.button, 0); });
+  screen.addEventListener('pointercancel', () => put(BUTTON, 0, 0));
   screen.addEventListener('contextmenu', e => e.preventDefault());
   screen.addEventListener('wheel', e => {
     const button = e.deltaY < 0 ? 3 : 4;
-    pi._page_button(button, 1);
-    pi._page_button(button, 0);
+    put(BUTTON, button, 1);
+    put(BUTTON, button, 0);
     e.preventDefault();
   }, { passive: false });
 }
 
-power.addEventListener('click', () => start().catch(e => {
+power.addEventListener('click', () => over ? location.reload() : start().catch(e => {
   bar.hidden = true;
-  power.disabled = !!window.pi;
+  power.disabled = !!window.pi && !over;
+  $('off').textContent = 'The power is off';
   state.textContent = `This did not work: ${e.message ?? e}`;
   console.error(e);
 }));
+const [w, h] = size;
+if (!(size.length === 2 && w >= 640 && h >= 400 && w <= 1920 && h <= 1080 && w % 2 === 0 && h % 2 === 0)) {
+  power.disabled = true;
+  state.textContent = 'The size in the address of this page must be like ?size=800x450: even numbers, from 640x400 to 1920x1080.';
+}
 if (!crossOriginIsolated) {
   power.disabled = true;
   state.textContent = 'This page needs two headers from its server (Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy): start it with serve.py.';

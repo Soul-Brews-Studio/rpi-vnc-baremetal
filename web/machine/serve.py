@@ -8,7 +8,7 @@ import functools, http.server, sys
 
 class Pages(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".wasm": "application/wasm",
-                      ".img": "application/octet-stream", ".dtb": "application/octet-stream"}
+                      ".img": "application/octet-stream", ".dtb": "application/octet-stream", ".linux": "text/plain"}
 
     def end_headers(self):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")

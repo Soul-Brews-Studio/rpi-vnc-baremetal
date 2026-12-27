@@ -11,6 +11,7 @@
 #include "qemu/module.h"
 #include "qemu/timer.h"
 #include "hw/display/bcm2835_fb.h"
+#include "hw/input/hid.h"
 #include "net/net.h"
 #include "system/system.h"
 #include "ui/console.h"
@@ -47,10 +48,10 @@ EMSCRIPTEN_KEEPALIVE int page_width(void) { return monitor.w; }
 EMSCRIPTEN_KEEPALIVE int page_height(void) { return monitor.h; }
 EMSCRIPTEN_KEEPALIVE uint32_t *page_picture(void) { return shown; }
 
-EMSCRIPTEN_KEEPALIVE int page_look(void)    /* 1: the picture has changed since the last look; 0: not; -1: there is none */
+EMSCRIPTEN_KEEPALIVE int page_look(void)    /* the picture since the last look: 0 the same, 1 changed but still (nearly) black, 2 changed; -1: there is none */
 {
     const uint32_t *px = qatomic_load_acquire(&monitor.px);
-    uint32_t *to = shown, changed = 0;
+    uint32_t *to = shown, changed = 0, light = 0;
     if (!px) {
         return -1;
     }
@@ -59,35 +60,55 @@ EMSCRIPTEN_KEEPALIVE int page_look(void)    /* 1: the picture has changed since 
             uint32_t p = px[x];
             uint32_t q = 0xff000000 | (p & 0xff) << 16 | (p & 0xff00) | (p >> 16 & 0xff);
             changed |= q ^ to[x];
+            light += (p & 0xc0c0c0) != 0;
             to[x] = q;
         }
     }
-    return changed != 0;
+    return !changed ? 0 : light > 1000 ? 2 : 1;
 }
 
 /* ---- keyboard and mouse */
 
-enum { KEY, POINT, BUTTON };
+enum { KEY, POINT, BUTTON };                /* KEY: Linux's number, down?  POINT: x, y, width, height  BUTTON: 0 left 1 middle 2 right 3 up 4 down, down? */
 static struct { int what, a, b, c, d; } events[256];
 static unsigned events_in, events_out;
 
-static void put(int what, int a, int b, int c, int d)
+EMSCRIPTEN_KEEPALIVE int page_event(int what, int a, int b, int c, int d)      /* 0: no room now, come again */
 {
     if (events_in - qatomic_load_acquire(&events_out) == ARRAY_SIZE(events)) {
-        return;                             /* a Pi that does not listen */
+        return 0;
     }
     events[events_in % ARRAY_SIZE(events)] = (typeof(events[0])){ what, a, b, c, d };
     qatomic_store_release(&events_in, events_in + 1);
+    return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE void page_key(int linux_code, int down) { put(KEY, linux_code, down, 0, 0); }
-EMSCRIPTEN_KEEPALIVE void page_point(int x, int y, int w, int h) { put(POINT, x, y, w, h); }
-EMSCRIPTEN_KEEPALIVE void page_button(int button, int down) { put(BUTTON, button, down, 0, 0); }    /* 0 left 1 middle 2 right 3 up 4 down */
+/*
+ * QEMU's keyboard and tablet remember 16 events, and silently lose what comes when they are full: also that a key went up, and the Pi then
+ * repeats it for ever. And a movement is put on top of an unread click, which then happens at another place. This Pi may read nothing for a
+ * second, so keys and clicks wait here for room, and a movement until all is read; of movements in a row only the last one counts.
+ */
+static HIDState *hid[HID_KEYBOARD + 1];
+void page_hid(HIDState *hs) { hid[hs->kind] = hs; }            /* from hw/input/hid.c: a new keyboard or tablet */
+
+static bool has_room(int what)
+{
+    HIDState *hs = hid[what == KEY ? HID_KEYBOARD : HID_TABLET];
+    return !hs || hs->n < (what == POINT ? 1 : QUEUE_LENGTH - 3);     /* one key is up to 3 codes */
+}
 
 static void take_events(void)
 {
-    while (events_out != qatomic_load_acquire(&events_in)) {
+    unsigned in = qatomic_load_acquire(&events_in);
+    while (events_out != in) {
         typeof(events[0]) e = events[events_out % ARRAY_SIZE(events)];
+        if (e.what == POINT && events_out + 1 != in && events[(events_out + 1) % ARRAY_SIZE(events)].what == POINT) {
+            qatomic_store_release(&events_out, events_out + 1);
+            continue;
+        }
+        if (!has_room(e.what)) {
+            return;                         /* in their order: a click stays behind the key before it */
+        }
         qatomic_store_release(&events_out, events_out + 1);
         if (e.what == KEY) {
             qemu_input_event_send_key_linux(NULL, e.a, e.b);
@@ -146,10 +167,14 @@ static NetClientInfo info = {
 /* ---- */
 
 static QEMUTimer *timer;
+static unsigned ticks;
+
+EMSCRIPTEN_KEEPALIVE unsigned page_ticks(void) { return qatomic_read(&ticks); }   /* does QEMU still run? When it ends by itself, nothing else tells the page */
 
 static void tick(void *opaque)
 {
     Frame *f;
+    qatomic_set(&ticks, ticks + 1);
     take_events();
     while (plug && (f = frame_next(&to_pi)) && qemu_can_send_packet(plug)) {
         qemu_send_packet(plug, f->data, MIN(f->len, sizeof f->data));

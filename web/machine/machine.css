@@ -23,13 +23,16 @@ header p { margin: 0; color: var(--soft); }
 #screen { display: block; width: 100%; height: auto; border-radius: 7px; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
 #screen:focus { outline: none; }
 #screen.picture { cursor: none; }                              /* the demo computer draws the pointer itself */
-#off { position: absolute; inset: 10px; margin: 0; display: grid; place-items: center; color: #b9b9c0; }
-#monitor:has(#screen:focus) { outline: 3px solid var(--focus); outline-offset: 2px; }
+#off { position: absolute; inset: 10px; margin: 0; display: grid; place-items: center; color: #b9b9c0; background: rgb(0 0 0 / 0.7); pointer-events: none; border-radius: 7px; }
+#monitor:has(#screen:focus), :has(#soft:focus) > #monitor { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 #controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; min-height: 42px; margin-top: 16px; }
 #state { margin: 0; color: var(--soft); font-variant-numeric: tabular-nums; }
 button { font: inherit; color: var(--ink); background: var(--button); border: 1px solid var(--line); border-radius: 9px; padding: 8px 16px; min-height: 42px; cursor: pointer; }
 button:hover { background: var(--press); }
+#typing { display: none; }
+@media (any-pointer: coarse) { #typing { display: inline-block; } }
+#soft { position: fixed; bottom: 0; left: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; }
 button:disabled { opacity: 0.5; cursor: default; }
 progress { width: 200px; accent-color: var(--focus); }
 
