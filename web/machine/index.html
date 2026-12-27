@@ -3,12 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src data:; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self'">
 <title>Cat Lab OS on an emulated Raspberry Pi 4</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="catlab-cat.svg">
 <link rel="stylesheet" href="machine.css">
 <main>
   <header>
+    <img src="catlab-cat.svg" width="48" height="81" alt="">
     <h1>Cat Lab OS, the whole machine</h1>
     <p>The real kernel of the Raspberry Pi 4 version, unchanged, in an emulated Pi inside this page. Much slower than a real Pi.</p>
   </header>
