@@ -81,10 +81,9 @@ code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; ov
   #below { grid-template-columns: minmax(0, 1fr); }
   /* Nothing here may move when the screen gets or loses the keyboard: that happens between a finger's touch and its click */
   #focus { flex-direction: column; flex-wrap: nowrap; justify-content: start; }
-  #focus span { min-height: 24px; }
+  #focus span { min-height: 48px; }                            /* two lines */
   #release[hidden] { display: block !important; visibility: hidden; }
   #controls { display: grid; grid-template-columns: 1fr 1fr; }
   #controls button { padding: 8px; }
   #desk { grid-column: 1 / -1; }
 }
-@media (max-width: 380px) { #focus span { min-height: 48px; } }     /* two lines */

@@ -29,6 +29,8 @@ try {
   await ask('POST', id + '/url', { url: `http://127.0.0.1:${port}/` });
   await until('Waiting for the remote screen');
   await shot('waiting');
+  await until('is ready,');                                    // the desktop stays until somebody asks for the picture
+  await run(`document.getElementById('desk').click()`);
   await until('PICTURE on the screen');
   const screen = Object.values(await ask('POST', id + '/element', { using: 'css selector', value: '#screen' }))[0];
   await ask('POST', `${id}/element/${screen}/click`, {});

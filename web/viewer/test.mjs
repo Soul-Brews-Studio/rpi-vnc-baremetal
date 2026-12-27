@@ -226,6 +226,39 @@ async function desktop() {                                     // Cat Lab OS und
   await click('desk');
   await sleep(300);
 
+  // A second computer in the network, and from one to the other. Behind both of them is the demo
+  await run(`(async () => {
+    const { names } = await import('./demo.js'), n = catlab.network, { ask, answer, connect } = n, waiting = [];
+    n.ask = function (...a) { setTimeout(() => waiting.push(names('Another computer', 'another', '192.0.2.21')), 100); ask.apply(this, a); };
+    n.answer = function (to) { const p = waiting.shift(); if (p) to.set(p); return p ? p.length : answer.call(this, to); };
+    n.connect = function (address, port) { connect.call(this, address === '192.0.2.21' ? '192.0.2.20' : address, port); };
+    window.alone = () => Object.assign(n, { ask, answer, connect }); })()`);
+  await tap1(164, 360);
+  await sleep(2500);
+  await mouse('mouseMoved', 640, 580);
+  await sleep(200);
+  await shot('31-two-servers');
+  from = (await log()).length;
+  await tap1(300, 318);
+  await until('PICTURE on the screen: Another computer (192.0.2.21:5900)', 20, from);
+  check('a click on another server goes there', (await log()).slice(from).includes('another server was chosen'));
+  await chord('d');
+  from = (await log()).length;
+  await click('server');
+  await sleep(1500);
+  await click('server');
+  await until('is ready,', 30, from);
+  check('it stays with that one', (await log()).slice(from).includes('connected to Another computer') && !(await log()).slice(from).includes('connected to Demo'));
+  await tap1(164, 394);
+  await sleep(2500);
+  from = (await log()).length;
+  await tap1(300, 352);
+  await until('PICTURE on the screen: Demo computer', 20, from);
+  await chord('d');
+  await run('alone()');
+  await tap1(164, 394);
+  await sleep(2500);
+
   // What happens to the connection while the desktop is there
   from = (await log()).length;
   await click('cable');
@@ -266,7 +299,15 @@ try {
     from = (await log()).length;
     await run(`(() => { const f = document.getElementById('file'); f.value = f.value${change}; document.getElementById('card').requestSubmit(); })()`);
   };
-  await boot(`.replace(/^desktop =.*$/m, 'desktop = no')`);
+  await boot(`.replace(/^server =.*$/m, 'server = 192.0.2.20')`);
+  await until('is ready,', 20, from);
+  await sleep(2500);
+  await shot('32-server-by-its-address');
+  check('a server with an address in vnc.txt: the desktop stays, too', await shows() === 1);
+  await tap1(300, 318);
+  await until('PICTURE on the screen', 5, from);
+  check('and a click on it shows its screen', await shows() === 2);
+  await boot(`.replace(/^server =.*$/m, 'server = find').replace(/^desktop =.*$/m, 'desktop = no')`);
   await until('PICTURE on the screen', 20, from);
   const began = (await log()).slice(from).match(/\[ *([\d.]+)\] PICTURE/)[1];
   check('the picture comes', true, `${began} s after power-on`);
