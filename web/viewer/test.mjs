@@ -1,11 +1,14 @@
 // Looks at the page as a visitor would, in a headless Chrome of its own: node --experimental-websocket test.mjs [SECONDS]
 // The pictures land in .work/viewer/shots/. SECONDS: how long the last step watches the memory (20)
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:net';
 
 const work = fileURLToPath(new URL('../../.work/', import.meta.url)), shots = work + 'viewer/shots/';
-const port = 6493, page = `http://127.0.0.1:${port}/`, watch = Number(process.argv[2] ?? 20);
+// A free port each time: with a fixed one, a second test on this computer looked at the build of the first
+const port = await new Promise(r => { const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const page = `http://127.0.0.1:${port}/`, watch = Number(process.argv[2] ?? 20);
 mkdirSync(shots, { recursive: true });
 const server = spawn('python3', ['-I', '-m', 'http.server', '-b', '127.0.0.1', '-d', work + 'web-out/viewer', port], { stdio: 'ignore' });
 const profile = mkdtempSync(work + 'viewer/chrome-');
@@ -13,6 +16,9 @@ const chrome = spawn('google-chrome', ['--headless=new', '--no-first-run', '--wi
   '--enable-precise-memory-info', '--js-flags=--expose-gc', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 process.on('exit', () => { chrome.kill(); server.kill(); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+let served;
+for (let i = 0; i < 100 && !served; i++) served = await fetch(page + 'viewer.wasm').then(r => r.arrayBuffer(), () => sleep(100));
+if (!served || !Buffer.from(served).equals(readFileSync(work + 'web-out/viewer/viewer.wasm'))) throw Error('this is not the build in ' + work);
 
 const address = await new Promise(found => {
   let said = '';
