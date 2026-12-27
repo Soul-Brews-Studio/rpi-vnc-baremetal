@@ -22,6 +22,7 @@ header p { margin: 0; color: var(--soft); }
 #monitor { position: relative; max-width: min(100%, calc((100vh - 250px) * 16 / 9)); min-width: min(100%, 640px); margin: 0 auto; padding: 10px; background: #0b0b0d; border-radius: 16px; box-shadow: 0 16px 40px rgb(0 0 0 / 0.22); }
 #screen { display: block; width: 100%; height: auto; border-radius: 7px; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; }
 #screen:focus { outline: none; }
+#screen.picture { cursor: none; }                              /* the demo computer draws the pointer itself */
 #off { position: absolute; inset: 10px; margin: 0; display: grid; place-items: center; color: #b9b9c0; }
 #monitor:has(#screen:focus) { outline: 3px solid var(--focus); outline-offset: 2px; }
 

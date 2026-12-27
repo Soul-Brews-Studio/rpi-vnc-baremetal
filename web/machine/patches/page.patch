@@ -2,12 +2,13 @@ What the emulated Raspberry Pi 4 gets so that it fits into a web page. It comes 
 
 - hw/arm/raspi4b.c: the board with 1 GB instead of 2 GB (a real one: revision a03111), so that a tab needs less memory.
 - hw/arm/bcm2838.c: cores 1 to 3 stay off. Cat Lab OS uses one; the others would only run a waiting loop, each in a thread of its own.
+- hw/misc/bcm2835_powermgt.c: the watchdog waits 10 times as long. A busy computer took more than its 15 s to unpack a picture.
 - hw/display/bcm2835_fb.c: tells net/page.c where the picture is.
 - configs/meson/emscripten.txt: memory of the page, and what of it JavaScript may see.
 
 diff -ru a/configs/meson/emscripten.txt b/configs/meson/emscripten.txt
---- a/configs/meson/emscripten.txt	2026-12-27 07:16:23.526395843 +0700
-+++ b/configs/meson/emscripten.txt	2026-12-27 07:16:23.555165834 +0700
+--- a/configs/meson/emscripten.txt
++++ b/configs/meson/emscripten.txt
 @@ -4,8 +4,8 @@
  objc_args = ['-pthread']
  # -sPROXY_TO_PTHREAD link time flag always requires -pthread even during
@@ -20,8 +21,8 @@ diff -ru a/configs/meson/emscripten.txt b/configs/meson/emscripten.txt
  [project options]
  # Workaround for failure to find glib-2.0 when building idef parser,
 diff -ru a/hw/arm/bcm2838.c b/hw/arm/bcm2838.c
---- a/hw/arm/bcm2838.c	2026-12-27 07:16:23.408979358 +0700
-+++ b/hw/arm/bcm2838.c	2026-12-27 07:16:23.554065174 +0700
+--- a/hw/arm/bcm2838.c
++++ b/hw/arm/bcm2838.c
 @@ -97,7 +97,7 @@
          /* start powered off if not enabled */
          object_property_set_bool(OBJECT(&s_base->cpu[n].core),
@@ -32,8 +33,8 @@ diff -ru a/hw/arm/bcm2838.c b/hw/arm/bcm2838.c
          if (!qdev_realize(DEVICE(&s_base->cpu[n].core), NULL, errp)) {
              return;
 diff -ru a/hw/arm/raspi4b.c b/hw/arm/raspi4b.c
---- a/hw/arm/raspi4b.c	2026-12-27 07:16:23.380494320 +0700
-+++ b/hw/arm/raspi4b.c	2026-12-27 07:16:23.553918208 +0700
+--- a/hw/arm/raspi4b.c
++++ b/hw/arm/raspi4b.c
 @@ -89,7 +89,7 @@
      MachineClass *mc = MACHINE_CLASS(oc);
      RaspiBaseMachineClass *rmc = RASPI_BASE_MACHINE_CLASS(oc);
@@ -44,8 +45,8 @@ diff -ru a/hw/arm/raspi4b.c b/hw/arm/raspi4b.c
      mc->auto_create_sdcard = true;
      mc->init = raspi4b_machine_init;
 diff -ru a/hw/display/bcm2835_fb.c b/hw/display/bcm2835_fb.c
---- a/hw/display/bcm2835_fb.c	2026-12-27 07:16:23.454282741 +0700
-+++ b/hw/display/bcm2835_fb.c	2026-12-27 07:16:23.554945411 +0700
+--- a/hw/display/bcm2835_fb.c
++++ b/hw/display/bcm2835_fb.c
 @@ -253,6 +253,8 @@
      }
  }
@@ -63,9 +64,21 @@ diff -ru a/hw/display/bcm2835_fb.c b/hw/display/bcm2835_fb.c
      s->lock = false;
  }
  
+diff -ru a/hw/misc/bcm2835_powermgt.c b/hw/misc/bcm2835_powermgt.c
+--- a/hw/misc/bcm2835_powermgt.c
++++ b/hw/misc/bcm2835_powermgt.c
+@@ -25,7 +25,7 @@
+ #define V_RSTS_POWEROFF 0x555 /* Linux uses partition 63 to indicate halt. */
+ #define R_WDOG 0x24
+ #define V_WDOG_TIME_MASK 0xfffff
+-#define WDOG_TICKS_PER_SECOND 65536
++#define WDOG_TICKS_PER_SECOND 6553       /* 10 times as patient: this Pi is slow */
+ 
+ static void bcm2835_powermgt_expire(void *opaque)
+ {
 diff -ru a/net/meson.build b/net/meson.build
---- a/net/meson.build	2026-12-27 07:16:23.492623922 +0700
-+++ b/net/meson.build	2026-12-27 07:16:23.555078063 +0700
+--- a/net/meson.build
++++ b/net/meson.build
 @@ -9,6 +9,7 @@
    'filter.c',
    'hub.c',

@@ -4,7 +4,8 @@
 
 const PI = [192, 0, 2, 10], ROUTER = [192, 0, 2, 1], HERE = [2, 0, 0, 0, 0, 1];                // 192.0.2.x is for documentation
 const FIN = 1, SYN = 2, RST = 4, PSH = 8, ACK = 16;
-const VNC = 5900, MDNS = 5353, SEGMENT = 1460, AGAIN = 1000;                                 // ms until something is sent again
+const VNC = 5900, MDNS = 5353, SEGMENT = 1460;
+const AGAIN = 8000;                                            // ms until something is sent again: a slow Pi thinks for seconds
 
 const be16 = n => [n >> 8 & 255, n & 255];
 const be32 = n => [...be16(n >>> 16), ...be16(n)];
@@ -106,14 +107,15 @@ export class Cable {
     if (flags & SYN) {
       if (to !== VNC || !this.demo.on) return void this.#segment({ to: from, port, ours: 0, next: number + 1 }, to, RST | ACK, []);
       this.#over();
-      l = this.#line = { to: from, port, next: number + 1 >>> 0, first: 1, ours: 1, acked: 1, window: get16(s, 14), queue: [], length: 0, moved: 0 };
+      l = this.#line = { to: from, port, next: number + 1 >>> 0, first: 1, ours: 1, acked: 1, window: get16(s, 14), queue: [], length: 0, moved: 0, repeated: 0 };
       this.#segment({ ...l, ours: 0 }, VNC, SYN | ACK, [2, 4, ...be16(SEGMENT)], true);
       return;
     }
     if (!l || l.port !== port) return;
     l.window = get16(s, 14);
     const news = ack - l.acked | 0;
-    if (news > 0 && news <= l.length + 1) this.#acknowledged(l, news);
+    if (news > 0 && news <= l.length + 1) { this.#acknowledged(l, news); l.repeated = 0; }
+    else if (!data.length && !news && l.ours !== l.acked && ++l.repeated === 3) l.ours = l.acked;            // something in between got lost
     if (!l.peer) {                                             // the third step of the greeting: now the computer talks
       l.peer = this.demo.accept(bytes => { l.queue.push(bytes); l.length += bytes.length; }, () => { l.ending = true; });
     }

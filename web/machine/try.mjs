@@ -1,6 +1,6 @@
 // Opens the page in a Chrome of its own, switches the Pi on, and writes down what happens (node 20 needs --experimental-websocket):
 // node try.mjs FOLDER URL SECONDS [STEP ...]
-// A step is SECOND:what, as 40:shot  50:type=hello  52:click=0.5,0.3  55:move=0.2,0.2 . It ends with a picture, the numbers and the serial log.
+// A step is SECOND:what, as 40:shot  50:type=hello  52:click=0.5,0.3  55:down=0.2,0.2  56:move=0.3,0.2  57:up=0.3,0.2 . It ends with a picture, the numbers and the serial log.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -8,6 +8,7 @@ const [folder, url, seconds, ...steps] = process.argv.slice(2);
 mkdirSync(`${folder}/profile`, { recursive: true });
 const chrome = spawn('google-chrome', ['--headless=new', `--user-data-dir=${folder}/profile`, '--remote-debugging-port=0', '--no-first-run',
   '--disable-background-networking', '--disable-gpu', '--window-size=1200,1330', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+process.on('exit', () => chrome.kill());
 const address = await new Promise((yes, no) => {
   let said = '';
   chrome.stderr.on('data', d => { said += d; const m = said.match(/ws:\/\/\S+/); if (m) yes(m[0]); });
@@ -37,10 +38,9 @@ const place = async at => {
 const does = {
   shot: () => {},
   move: async at => send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await place(at) }),
-  click: async at => {
-    const p = await place(at);
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...p, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
-  },
+  down: async at => send('Input.dispatchMouseEvent', { type: 'mousePressed', ...await place(at), button: 'left', clickCount: 1 }),
+  up: async at => send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...await place(at), button: 'left', clickCount: 1 }),
+  click: async at => { await does.move(at); await does.down(at); await does.up(at); },
   type: async text => {
     for (const c of text) {
       const code = c === ' ' ? 'Space' : 'Key' + c.toUpperCase();
@@ -56,7 +56,7 @@ const start = performance.now(), passed = () => (performance.now() - start) / 10
 await ask('document.getElementById("power").click()');
 let last = '';
 while (passed() < Number(seconds)) {
-  await new Promise(r => setTimeout(r, 250));
+  await new Promise(r => setTimeout(r, 100));
   while (steps.length && passed() >= Number(steps[0].split(':')[0])) {
     const step = steps.shift(), [what, value] = step.slice(step.indexOf(':') + 1).split('=');
     await does[what](value);
@@ -68,4 +68,4 @@ while (passed() < Number(seconds)) {
 await shot('end');
 console.log(await ask('JSON.stringify({ ...measured, frames: window.cable?.frames })'));
 console.log(await ask('document.getElementById("log").textContent'));
-chrome.kill();
+process.exit();

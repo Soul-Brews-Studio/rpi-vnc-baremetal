@@ -15,7 +15,7 @@ function command(w, h) {                                       // as tools/power
     '-netdev', 'hubport,id=cable,hubid=0', '-net', 'nic,model=bcm2838-genet,netdev=cable,macaddr=00:00:5e:00:53:01',
     '-device', 'qemu-xhci,id=xhci,bus=pcie.1,msi=off,msix=off,p2=1,p3=0', '-device', 'usb-hub,bus=xhci.0,port=1',
     '-device', 'usb-kbd,id=keyboard,bus=xhci.0,port=1.1', '-device', 'usb-tablet,id=tablet,bus=xhci.0,port=1.2',
-    '-serial', 'file:/dev/stdout', '-monitor', 'none', '-display', 'none', '-no-reboot'];
+    '-serial', 'file:/dev/stdout', '-monitor', 'none', '-display', 'none'];
 }
 
 async function load() {
@@ -66,7 +66,12 @@ async function start() {
   const pi = await qemu({
     arguments: command(w, h),
     wasmBinary: files['qemu-system-aarch64.wasm'],
-    print: line => { time('serial'); if (line.includes('PICTURE')) time('desktop'); write(line.replace(/\r/g, '')); },
+    print: line => {
+      time('serial');
+      if (line.includes('PICTURE on the screen')) { time('desktop'); screen.classList.add('picture'); }
+      if (line.includes('ended after')) screen.classList.remove('picture');
+      write(line.replace(/\r/g, ''));
+    },
     printErr: line => {                                        // our end of the cable gets its plug right after this warning
       if (!line.includes('hub 0 is not connected')) write('emulator: ' + line, true);
     },
@@ -108,7 +113,7 @@ function picture(pi, time) {
   look();
   setInterval(() => {
     while (recent.length && recent[0] < performance.now() - 5000) recent.shift();
-    if (measured.picture) state.textContent = `The Pi is on. New pictures: ${(recent.length / 5).toFixed(1)} each second.`;
+    if (measured.picture) state.textContent = `The Pi is on. New pictures: ${(recent.length / 5).toFixed(1)} each second.${measured.desktop ? '' : ' The desktop of the demo computer takes about a minute.'}`;
     measured.rate = recent.length / 5;
   }, 1000);
 }
