@@ -13,8 +13,9 @@ qemu-system-aarch64.wasm, qemu-system-aarch64.js
   The whole texts of these licences: LICENCES-emulator.txt
 
 kernel8-rpi4.img, vnc.txt
-  Cat Lab OS (rpi-vnc-baremetal), byte for byte as on the SD card. GNU GPL version 3 or later, and others: LICENCES.txt. The files it
-  names "on the card" are in this folder too, except those of the firmware and of the Raspberry Pi 3 with its Wi-Fi: this page has neither.
+  Cat Lab OS (rpi-vnc-baremetal): the program byte for byte as on the SD card, its settings with "desktop = yes". GNU GPL version 3 or
+  later, and others: LICENCES.txt. The files it names "on the card" are in this folder too, except those of the firmware and of the
+  Raspberry Pi 3 with its Wi-Fi: this page has neither.
 
 bcm2711-rpi-4-b.dtb
   The description of the Raspberry Pi 4's hardware, from Linux, GPL 2: COPYING.linux
