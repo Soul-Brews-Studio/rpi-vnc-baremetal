@@ -96,12 +96,14 @@ try {
   const ink = await pixel(80 + 8 * 28, 560 + Math.round(70 * Math.sin(28 / 6)));
   check('the mouse draws', ink[0] < 90 && ink[2] < 110, `ink ${ink}`);
   await shot('4-typed-and-drawn');
-  const same = await run(`(() => {
+  const differs = () => run(`(() => {
     const d = catlab.demo.desktop, a = document.getElementById('screen').getContext('2d').getImageData(0, 0, 1280, 720).data;
     const b = new Uint8Array(d.pixels({ x: 0, y: 0, w: 1280, h: 720 }).buffer);
     let n = 0;
     for (let i = 0; i < a.length; i++) n += a[i] !== b[i];
     return n; })()`);
+  let same = await differs();                                  // fish and clock move: a new picture may be on its way at this very moment
+  for (let i = 0; same >= 1500 && i < 9; i++) { await sleep(70); same = Math.min(same, await differs()); }
   check('the monitor = what the demo computer has', same < 1500, `${same} of ${1280 * 720 * 4} bytes differ (the caret may)`);
 
   const speed = await run(`(async () => {
