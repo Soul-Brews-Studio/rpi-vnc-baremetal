@@ -18,10 +18,15 @@ async function open(at = url, { touch, before, change } = {}) {
   const line = new WebSocket(address), waiting = new Map();
   await new Promise(r => { line.onopen = r; });
   let id = 0, session;
+  const seen = new Set();
   const send = (method, params = {}, sessionId = session) => new Promise(r => { waiting.set(++id, r); line.send(JSON.stringify({ id, method, params, sessionId })); });
   line.onmessage = async e => {
     const m = JSON.parse(e.data);
     if (m.id) return waiting.get(m.id)(m.result ?? m.error);
+    if (m.method === 'Runtime.exceptionThrown') {              // a mistake in the program of the page, said once
+      const said = (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).split('\n')[0];
+      if (/^(Reference|Type|Syntax)Error/.test(said) && !seen.has(said)) { seen.add(said); check(false, 'no mistake in the program of the page', said); }
+    }
     if (m.method === 'Network.requestWillBeSent' && !m.params.request.url.startsWith(new URL(url).origin) && !/^(data|blob):/.test(m.params.request.url)) check(false, 'no request to another host', m.params.request.url);
     if (m.method === 'Fetch.requestPaused') {                  // the page's program, with one thing changed
       const { requestId } = m.params, { body } = await send('Fetch.getResponseBody', { requestId });
@@ -70,6 +75,7 @@ async function open(at = url, { touch, before, change } = {}) {
       check(await p.until('measured.ready && log.textContent.includes("points at a place")', 400), 'the Pi has the remote picture and a mouse');
       await sleep(5000);
       check(!await p.ask('measured.desktop'), 'its own desktop stays', await p.state());
+      check(await p.until('state.textContent.includes("Show it")', 10), 'the page says how to open the remote screen', await p.state());
       await p.click(284 / 1280, 294 / 720);
       check(await p.until('measured.desktop', 60), '"Show it" opens the remote screen');
     },

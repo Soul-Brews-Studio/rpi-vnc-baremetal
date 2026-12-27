@@ -8,6 +8,7 @@ const screen = $('screen'), power = $('power'), state = $('state'), log = $('log
 const measured = window.measured = { pictures: 0 };            // times in ms since the click; tests read this
 const size = (new URLSearchParams(location.search).get('size') ?? '1280x720').split('x').map(Number);
 let listening = false;                                          // the Pi has found its keyboard and mouse
+let ready = false;                                             // the Pi has the whole remote picture, and waits for a click on "Show it"
 let over = false;                                              // the emulator has stopped, and does not come back
 
 const FILES = { 'kernel8-rpi4.img': 'the kernel', 'bcm2711-rpi-4-b.dtb': 'the device tree', 'vnc.txt': 'the settings', 'qemu-system-aarch64.wasm': 'the emulator' };
@@ -65,7 +66,6 @@ async function start() {
   time('loaded');
   bar.hidden = true;
   state.textContent = 'Starting the emulator';
-  let ready = false;                                           // the Pi has the whole remote picture, and waits for a click on "Show it"
   const { default: qemu } = await import('./qemu-system-aarch64.js');
   $('off').textContent = 'The Pi is starting';
   const pi = await qemu({
