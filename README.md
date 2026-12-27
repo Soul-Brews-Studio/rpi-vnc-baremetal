@@ -52,6 +52,10 @@ The monitor shows a message until the picture is there.
 Alt+Shift changes between them; where the right Alt key is AltGr, use the left one. Everything else goes to the other computer, unless
 `view_only = yes`.
 
+**The desktop:** Ctrl+Alt+D goes from the remote screen to the desktop of Cat Lab OS; the connection stays, and "Show it" goes back at
+once. It has windows, a dock and a menu for the mouse; Tab, arrows, Enter and Esc work, too. Nothing that you do there reaches the
+other computer. With `desktop = yes` the desktop stays after the start until you ask for the remote screen.
+
 ## Not encrypted
 
 What you see and type goes over the network in the clear. Use it in a network that you trust, or with one cable straight to the other
@@ -76,7 +80,8 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [src/core/find.c](src/core/find.c) | asks the network which computers offer their screen (mDNS) |
 | [src/core/keys.c](src/core/keys.c), [hid.c](src/core/hid.c), [mouse.c](src/core/mouse.c) | from what USB devices say to keys and pointer |
 | [src/core/scale.c](src/core/scale.c), [waiting.c](src/core/waiting.c) | fits the picture to the monitor; the words while there is no picture |
-| [src/core/desk.c](src/core/desk.c), [paint.c](src/core/paint.c) | **Cat Lab OS**, the look: window, dock, panel; smooth letters, glass, shadows and pictures, without any graphics library |
+| [src/core/shell.c](src/core/shell.c) | the desktop under a hand: where its windows and buttons are, and what a click does |
+| [src/core/desk.c](src/core/desk.c), [paint.c](src/core/paint.c) | **Cat Lab OS**, the look: windows, dock, panel; smooth letters, glass, shadows and pictures, without any graphics library |
 | [patches/](patches/), [tools/qemu.patch](tools/qemu.patch) | what we corrected in Circle and in QEMU |
 
 `src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
