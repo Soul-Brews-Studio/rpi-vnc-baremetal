@@ -111,7 +111,11 @@ static const struct canvas *wall(int step, bool trouble)       // a picture for 
 static void move(void)                                         // several times a second while there is no picture
 {
     struct rect r[2] = { { 0, 0, screen.w, screen.h }, { 0, 0, 0, 0 } };
-    if (starting) desk_start(&screen, (unsigned)(ms() - began));
+    static bool begun;                                         // the cat is on the monitor: from now on only the bar grows
+    if (starting) {
+        desk_start(&screen, (unsigned)(ms() - began), !begun);
+        begun = true;
+    }
     else desk_move(&screen, &still, &desk, now(), &r[0], &r[1]);
     for (struct rect &one : r) if (one.w) screen_show(one);
 }

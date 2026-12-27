@@ -108,13 +108,13 @@ extern const struct shape shapes[];
 extern const int16_t shape_points[];
 extern const int shape_icons, letter_count[2];             // the first icon; how many characters each font has: regular, semibold
 extern const uint16_t letters[2][522][2];                  // each character and the number of its shape
-extern const int shape_cat, cat_shapes;                    // the kitten: its first shape, how many, and the color of each
-extern const uint32_t cat_colors[];
+extern const uint8_t cat[], cat_head[];                    // cat.c, made by tools/make-cat.py: the kitten of Cat Lab in ink
+extern const size_t cat_size, cat_head_size;
 enum icon { ICON_PLUG, ICON_PIN, ICON_FIND, ICON_SCREEN, ICON_CHECK, ICON_CROSS };
 
 void paint_icon(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha);
-void paint_cat(struct canvas *c, int x, int y, int high);       // the kitten, the logo of Cat Lab; its width is 3/5 of its height
-void paint_badge(struct canvas *c, int x, int y, int size);    // its head in a small square, for places where all of it would be too small
+void paint_cat(struct canvas *c, int x, int y, int high);       // black ink, on something bright; its width is 452/700 of its height
+void paint_badge(struct canvas *c, int x, int y, int size);    // its head in a small white square, for places where all of it would be too small
 int paint_width(const char *t, size_t n, int size, bool bold);                                     // of its first n bytes, in pixels
 int paint_text(struct canvas *c, int x, int y, int size, bool bold, uint32_t color, const char *t);        // y: where letters stand; returns the end
 void paint_box(struct canvas *c, struct rect r, int radius, uint32_t top, uint32_t bottom, int alpha);
@@ -152,7 +152,7 @@ struct desk {
     unsigned seconds;               // how long we have been waiting
 };
 struct load { unsigned cpu, celsius, used, memory, rate; };                                        // %, MB, MB, KB/s
-void desk_start(struct canvas *c, unsigned ms);            // the first seconds after power-on
+void desk_start(struct canvas *c, unsigned ms, bool first);        // the first seconds after power-on; first: all of it, and not only the bar
 void desk_draw(struct canvas *c, const struct desk *d);    // all but what moves
 // What moves: draws it into c, over what desk_draw has made, which is in "still". Says what is new: *a and *b. ms: any clock
 void desk_move(struct canvas *c, const struct canvas *still, const struct desk *d, unsigned ms, struct rect *a, struct rect *b);

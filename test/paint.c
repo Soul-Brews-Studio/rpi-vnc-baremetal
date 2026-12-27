@@ -94,16 +94,15 @@ static void text_(void)
         if (n < 300 || n > 9000 || r.x < 100 || r.y < 100 || r.x + r.w > 201 || r.y + r.h > 201) empty++, printf("icon %d: %ld\n", icon, n);
     }
     check("icons that are empty or larger than they should be", empty, 0, 0);
-    clear(0);
+    clear(0xffffff);
     paint_cat(&c, 100, 20, 250);
-    const long cat = ink(&r);
-    check("the kitten covers", cat, 18000, 26000);
-    check("... it is as high as asked", r.h, 247, 251);
-    check("... and 3/5 as wide", r.w, 145, 151);
-    check("... the fur is that of the logo", at(175, 170), 0xebdfcf, 0xebdfcf);
-    int blue = 0;
-    for (int i = 0; i < c.w * c.h; i++) blue += px[i] == 0x05acf1 || px[i] == 0x04abf1;
-    check("... its eyes are blue", blue, 150, 1200);
+    long dark = 0;
+    for (int i = 0; i < c.w * c.h; i++) dark += (px[i] & 255) < 128;
+    check("the kitten has so many dark pixels", dark, 3000, 9000);
+    check("... and nothing beside it", at(99, 150) == 0xffffff && at(262, 150) == 0xffffff && at(180, 19) == 0xffffff && at(180, 270) == 0xffffff, 1, 1);
+    clear(0x336699);
+    paint_cat(&c, 100, 20, 250);
+    check("... where there is no ink, everything stays", at(180, 180), 0x336699, 0x336699);
     clear(0);
     paint_badge(&c, 50, 50, 100);
     ink(&r);

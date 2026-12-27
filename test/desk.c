@@ -45,7 +45,7 @@ int main(void)
         const int w = sizes[i][0], h = sizes[i][1];
         struct canvas still = make(w, h), c = make(w, h), before = make(w, h);
         const size_t n = (size_t)w * h * 4;
-        for (unsigned ms = 0; ms < 7000; ms += 700) desk_start(&c, ms);
+        for (unsigned ms = 0; ms < 7000; ms += 700) desk_start(&c, ms, !ms);
         for (int step = 0; step < 4; step++) {
             for (int trouble = NO_TROUBLE; trouble <= STUCK; trouble++) {
                 struct desk d = { NULL, { "Waiting for the remote screen", { longest[0], "", longest[1], "vnc.txt", "\xff\xc3" }, 5, step, trouble },
