@@ -164,6 +164,7 @@ struct desk {                       // what there is to show. It must stay as it
     int count, current;             // how many; which of them is connected, or -1
     bool looking, nobody;           // asking for them right now; asked, and nobody has answered
     bool connected, ready;          // logged in; its picture is complete
+    bool mistake;                   // in vnc.txt: nobody connects to anything, so there is nothing to look for
     bool view_only;
     const char *name;               // of the remote computer, when connected
     int w, h;                       // of its screen
@@ -181,6 +182,7 @@ struct shell {
     bool menu;
     struct spot over, pressed;      // where the pointer is, and where it was when the button went down
     struct spot focus;              // what Enter would press
+    struct found held, marked;      // the servers of these two, if they are servers: a new list may have others in the same places
     uint32_t key;                   // that is down
     int grab_x, grab_y;             // where the hand holds the window that it drags
     int row;                        // the server that ASK_SERVER is about
@@ -254,7 +256,8 @@ struct mouse {
     void *ctx;                                             // 8 and 16 the wheel (away from the hand, and back), 32 and 64 sideways
     int w, h, x, y, buttons;                               // buttons: all that are down, on whichever device
     bool moved;                                            // since the last send
-    bool there;                                            // it has moved, and was not unplugged since: somebody wants to see a pointer
+    bool there;                                            // it has moved, and was not unplugged since: somebody wants to see a pointer.
+                                                           // false in send(): the buttons go up because it was unplugged
     int device;                                            // whose report comes next, 0 to POINTERS - 1: set it before each of them
     struct held {
         uint8_t buttons, others;                           // others: how many reports in a row were of other fingers

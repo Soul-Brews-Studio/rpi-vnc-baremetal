@@ -70,6 +70,8 @@ void mouse_unplugged(struct mouse *m, int device)
     if (device < 0 || device >= POINTERS) return;
     m->device = device;
     m->held[device].touches = false;
+    mouse_flush(m);
+    m->there = false;                                          // before its buttons go up: nobody has let go of them, so that is no click
     mouse_moved(m, 0, 0, 0, 0, 0);
     m->there = false;                                          // of two mice the other one brings it back
 }

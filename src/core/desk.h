@@ -11,8 +11,8 @@ struct layout {                                                // of a window
     struct rect r;                                             // h 0: it is not to be seen, or there is no room for it
     int x, room;                                               // the column for what is in it
     int title, words, end;                                     // y of the letters: its title, the first line, and the last one that fits
-    int label, rows, count;                                    // the servers: their title, where they start, how many fit
-    int buttons;                                               // where they start
+    int buttons;                                               // where they start, and the servers below them:
+    int label, rows, count;                                    // their title, where they start, how many fit
     struct rect way;                                           // where something moves while we wait
 };
 struct page { const char *title, *lines[WAITING_LINES + 1]; int count; char text[4][100]; };       // the words in a window

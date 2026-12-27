@@ -108,8 +108,8 @@ static struct shell shell;
 static struct found listed[SERVERS + 1];                       // the servers on the desktop, as somebody sees them who clicks
 static struct canvas still, behind;                            // the desktop without what moves; and only what is behind the first window
 static unsigned rate;                                          // KB/s from the server
-static bool there;                                             // the desktop is on the monitor. When a connection ends, the last picture stays until the next second
-static bool starting;                                          // the first seconds: the cat, and not yet the desktop
+static bool there;                                             // the desktop is on the monitor. When a connection ends, the last picture stays for a moment
+static bool starting = true;                                   // the first seconds: the cat, and not yet the desktop
 
 static const struct canvas *wall(int step, bool trouble)       // a picture for what goes on
 {
@@ -153,6 +153,8 @@ static void paint(void)                                        // all of the des
     screen_show({ 0, 0, screen.w, screen.h });
 }
 
+static bool connected(void) { return vnc.ready && !another; }     // to the one that we want: the last one may need a moment to end
+
 static bool same(const struct found &a, const struct found &b) { return !memcmp(a.address, b.address, 4) && a.port == b.port; }
 
 static void list_servers(void)
@@ -164,7 +166,7 @@ static void list_servers(void)
     bool known = !home.port;                                   // the one in vnc.txt, too: so that somebody can come back to it
     for (int i = 0; i < seen_count; i++) known |= same(seen[i], home);
     if (!known) listed[desk.count++] = home;
-    for (int i = 0; vnc.ready && i < desk.count; i++) if (same(listed[i], chosen)) desk.current = i;
+    for (int i = 0; connected() && i < desk.count; i++) if (same(listed[i], chosen)) desk.current = i;
 }
 
 static void waiting(void)                                      // the desktop with all that is new
@@ -173,16 +175,16 @@ static void waiting(void)                                      // the desktop wi
     static char name[sizeof vnc.name];
     char said[sizeof told];
     bool cable = network.cable || ms() - began < 5000;         // the port needs some seconds to see that there is one
-    s = { network.port, cable, "", "", "", vnc.ready, vnc.ready && complete, (unsigned)((ms() - since) / 1000) };
+    s = { network.port, cable, "", "", "", connected(), connected() && complete, (unsigned)((ms() - since) / 1000) };
     text(s.address, sizeof s.address, "%s", network.address);
     text(s.server, sizeof s.server, "%s", server);
     text(s.reason, sizeof s.reason, "%s", reason);
-    text(name, sizeof name, "%s", vnc.ready ? vnc.name : "");
+    text(name, sizeof name, "%s", connected() ? vnc.name : "");
     waiting_words(&desk.words, &conf, &s, said, sizeof said);
     starting = !*s.address && desk.words.trouble != STUCK && ms() - began < 5000;
+    news = false;
     if (starting && !stats) return move();
     starting = false;
-    news = false;
     if (!still.px) still = { (uint32_t *)malloc((size_t)screen.w * screen.h * sizeof *still.px), screen.w, screen.h };
     if (!behind.px) behind = { (uint32_t *)malloc((size_t)screen.w * screen.h * sizeof *still.px), screen.w, screen.h };
     desk.wall = wall(desk.words.step, desk.words.trouble == STUCK);
@@ -192,6 +194,7 @@ static void waiting(void)                                      // the desktop wi
     desk.received = net_bytes(), desk.rate = rate;
     desk.looking = look_again, desk.nobody = nobody;
     desk.connected = s.connected, desk.ready = s.complete, desk.view_only = conf.view_only;
+    desk.mistake = *conf.error;
     desk.name = name, desk.w = vnc.w, desk.h = vnc.h;
     desk.load = stats ? &load : NULL;
     list_servers();
@@ -282,6 +285,7 @@ static void show_remote(void)
     bool by_hand = !drawn && wish == ASKED;
     drawn = true;
     there = starting = false;
+    picked = false;
     wish = COMES;                                              // when this connection ends, the next one shows its picture, too
     *told = 0;
     show_all();
@@ -294,7 +298,7 @@ static bool shows_itself(void) { return wish != STAY && !mouse.buttons; }       
 static void host_updated(void *)
 {
     sizes = 0;
-    if (complete || (missing > 0 && !after(resized + 5000))) return;
+    if (another || complete || (missing > 0 && !after(resized + 5000))) return;
     complete = news = true;
     if (drawn || shows_itself()) show_remote();
     else say("the picture of %s is ready, \"%s\", %dx%d", server, vnc.name, vnc.w, vnc.h);
@@ -330,6 +334,7 @@ static void name_server(const struct found &f)
 static bool choose(uint8_t address[4], int *port)              // vnc.txt names a server, or says "find" or "find NAME"; or somebody has clicked
 {
     struct found f[SERVERS + 1];
+    chosen = { };                                              // a click counts from now on, also one on the last server
     *port = conf.port;
     if (!searches() && !pick.port) {
         text(server, sizeof server, "%s:%d", conf.server, conf.port);
@@ -347,11 +352,13 @@ static bool choose(uint8_t address[4], int *port)              // vnc.txt names 
         return true;
     }
     const char *name = pick.port ? pick.name : conf.server[4] ? conf.server + 5 : "";
-    int count = servers(name, f);
+    int count = servers(name, f), at = -1;
+    for (int i = 0; i < count; i++)                            // of two with the same name, the one that somebody clicked on
+        if ((!*name || find_same_name(name, f[i].name)) && (at < 0 || same(f[i], pick))) at = i;
     if (last.port) f[count++] = last;                          // nobody announces a server now? Then where it was
-    for (int i = 0; i < count; i++) {
-        if (*name && !find_same_name(name, f[i].name)) continue;
-        chosen = f[i];
+    if (at < 0 && last.port && (!*name || find_same_name(name, last.name))) at = count - 1;
+    if (at >= 0) {
+        chosen = f[at];
         memcpy(address, chosen.address, 4);
         *port = chosen.port;
         name_server(chosen);
@@ -382,7 +389,10 @@ static bool log_in(void)                                       // false: no conn
         uint64_t waiting_since = since;
         stop = NULL;
         since = ms();                                          // for go_on()
-        if (rfb_start(&vnc, &host, conf.user, conf.password)) return true;
+        if (rfb_start(&vnc, &host, conf.user, conf.password)) {
+            if (!another) return true;
+            rfb_end(&vnc);
+        }
         since = waiting_since;
         net_close();
         bool silent = vnc.refused && !vnc.answered && stop;    // it has the password, and said nothing until our patience was over
@@ -396,15 +406,16 @@ static bool log_in(void)                                       // false: no conn
 
 static void stay_connected(void)                               // until it is over
 {
+    char name[sizeof server];                                  // when another one is chosen, that one is in "server"
+    text(name, sizeof name, "%s", server);
     *reason = 0;
     last = chosen;
-    picked = false;
     news = true;
     since = ms();
-    say("connected to %s, \"%s\"%s", server, vnc.name, conf.view_only ? ", view only" : "");
+    say("connected to %s, \"%s\"%s", name, vnc.name, conf.view_only ? ", view only" : "");
     while (rfb_message(&vnc)) { }
     const char *why = stop ? stop : *vnc.error ? vnc.error : "the server closed the connection";
-    say("connection to %s ended after %u s: %s", server, (unsigned)((ms() - since) / 1000), why);
+    say("connection to %s ended after %u s: %s", name, (unsigned)((ms() - since) / 1000), why);
     text(reason, sizeof reason, "%c%s", *why >= 'a' && *why <= 'z' ? *why - 32 : *why, why + 1);
     rfb_end(&vnc);
     net_close();
@@ -449,7 +460,7 @@ private:
     void failed(bool other_reason)
     {
         if (other_reason) say("no picture: %s%s%s", server, *server ? ": " : "", reason);
-        if (wish == ASKED) wish = picked && conf.desktop ? STAY : COMES;               // who waited reads why, and may go on with something else
+        if (wish == ASKED) wish = picked ? STAY : COMES;       // who chose a server reads why, and may go on with something else
         picked = false;
         news = true;
     }
@@ -485,9 +496,10 @@ static void go_to(const struct found &f)                       // somebody has c
     wish = ASKED;
     picked = true;
     retry = 0;
-    if (same(f, chosen) && !another) return;                             // it is this one already, or it is on its way
+    const bool this_one = same(f, chosen) && !another;         // it is connected, or on its way, or it was the last one
     if (same(f, home)) pick = { };
-    else last = pick = f;
+    else last = pick = f;                                      // and if it is gone, no other one takes its place
+    if (this_one) return;
     another = news = true;
     *reason = 0;
     name_server(f);
@@ -528,7 +540,7 @@ static void send_pointer(void *, int x, int y, int buttons)
     muted &= buttons;
     buttons &= ~muted;
     if (there) {
-        shell.pointer = true;
+        shell.pointer = mouse.there;                           // false: it was unplugged, and that is no click
         answer(shell_pointer(&shell, &desk, x, y, buttons));
     } else if (controls()) {
         tell_server(x, y, buttons);
@@ -545,12 +557,12 @@ static void to_desktop(void *)                                 // Ctrl+Alt+D
     waiting();
 }
 
-int view_shows(void) { return drawn ? SHOWS_REMOTE : there ? SHOWS_DESKTOP : SHOWS_START; }
+int view_shows(void) { return drawn ? SHOWS_REMOTE : starting ? SHOWS_START : SHOWS_DESKTOP; }
 
 void view_remote(void)
 {
     wish = ASKED;
-    if (there && !desk.ready) shell_open(&shell, WINDOW_SERVER);
+    if (there && !(connected() && complete)) shell_open(&shell, WINDOW_SERVER);
 }
 
 // ---- the main loop
@@ -568,7 +580,7 @@ static void every_second(void)
     static uint64_t then, bytes;
     rate = (net_bytes() - bytes) / (ms() - then + 1);
     then = ms(), bytes = net_bytes();
-    if (conf.desktop && !searches() && *network.address && !seen_count && !nobody) look_for_servers();
+    if (conf.desktop && !*conf.error && !searches() && *network.address && !seen_count && !nobody) look_for_servers();
     if (!drawn) waiting();
     else if (stats) screen_show(panel());
 }
@@ -610,8 +622,8 @@ void view(const struct settings *s)
             moved = ms();
             quiet = 0;
         }
-        if (!drawn && vnc.ready && complete && shows_itself()) show_remote();
-        if (there && news) waiting();
+        if (!drawn && connected() && complete && shows_itself()) show_remote();
+        if (!drawn && news) waiting();                         // also when the remote screen has just gone
         if (there && shell.pointer && !mouse.there) {          // the mouse was unplugged
             shell.pointer = false;
             shell_pointer(&shell, &desk, mouse.x, mouse.y, shell.buttons);

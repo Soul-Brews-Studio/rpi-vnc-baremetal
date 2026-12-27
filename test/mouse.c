@@ -9,10 +9,11 @@
 static int failed;
 static struct { int x, y, buttons; } sent[100];
 static int count;
+static bool there;                                             // the pointer, as the last message was sent
 
 static void note(void *ctx, int x, int y, int buttons)
 {
-    (void)ctx;
+    if (ctx) there = ((struct mouse *)ctx)->there;
     if (count == 100) printf("FAILED more than 100 messages\n"), exit(1);
     sent[count].x = x, sent[count].y = y, sent[count++].buttons = buttons;
 }
@@ -260,6 +261,12 @@ static void is_there(void)                                     // whether somebo
     expect_number("unplugged: gone", m.there, false);
     mouse_placed(&m, 5, 10, 5, 10, 1, 0, 0);
     expect_number("a finger", m.there, true);
+    m.ctx = &m;
+    mouse_placed(&m, 6, 10, 6, 10, 1, 0, 0);                   // a move that waits
+    count = 0;
+    mouse_unplugged(&m, 0);
+    expect_number("unplugged with a button down: it goes up", count && !sent[count - 1].buttons, true);
+    expect_number("... and by then the pointer is gone, so that is no click", there, false);
 }
 
 int main(void)

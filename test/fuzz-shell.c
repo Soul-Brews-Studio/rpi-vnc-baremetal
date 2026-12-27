@@ -30,11 +30,23 @@ static void news(void)
     d = (struct desk){ .words = { "Waiting for the remote screen", { lines[a & 3], lines[a >> 2 & 3], "", lines[a >> 4 & 3], "x" }, b % 6, b % 5, a >> 6 & 1 ? b % 3 : 0 },
                        .address = a & 1 ? "198.51.100.254" : "", .seconds = a * 4000u, .port = a & 2, .cable = a & 4, .fixed = a & 8, .rate = 4294967295,
                        .received = a * 0x0101010101010101ull, .servers = list, .count = b % 18, .current = b % 7 - 1, .looking = a & 16,
-                       .nobody = a & 32, .connected = b & 1, .ready = (b & 3) == 3, .view_only = a & 64, .name = name, .w = a, .h = b,
+                       .nobody = a & 32, .mistake = b % 16 == 9, .connected = b & 1, .ready = (b & 3) == 3, .view_only = a & 64, .name = name, .w = a, .h = b,
                        .load = a & 128 ? &load : NULL };
     if (d.words.count > WAITING_LINES) d.words.count = WAITING_LINES;
     for (int i = 0; i < 63; i++) name[i] = list[b % 17].name[i] = i < b % 64 ? a + i * b : 0;
+    list[b % 17].address[0] = a;
     shell_news(&sh);
+}
+
+static struct found pressed;                                   // the server under the button when it went down
+
+static enum ask hand(int x, int y, int buttons)
+{
+    const bool down = buttons & ~sh.buttons & 1;
+    const enum ask ask = shell_pointer(&sh, &d, x, y, buttons);
+    if (down && sh.over.part == SPOT_ROW) pressed = list[sh.over.n];
+    MUST(ask != ASK_SERVER || !memcmp(&pressed, &list[sh.row], sizeof pressed));       // nobody gets to another one
+    return ask;
 }
 
 static void sane(int w, int h)
@@ -66,12 +78,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         enum ask ask = ASK_NOTHING;
         if (what % 8 == 0) news();
         else if (what % 8 == 1) ask = shell_key(&sh, &d, (const uint32_t[]){ 0xff09, 0xff0d, 0xff1b, 0xff51, 0xff54, 'a' }[what / 8 % 6], what < 192);
-        else if (what % 8 == 2) sh.pointer = what & 8, sh.moved = true, shell_pointer(&sh, &d, sh.x, sh.y, sh.buttons);
+        else if (what % 8 == 2) sh.pointer = what & 8, sh.moved = true, hand(sh.x, sh.y, sh.buttons);
         else if (what % 8 == 3) {                              // right on something, or the fuzzer would need too long to find it
             sh.pointer = true;
             const struct rect r = spot_place(&sh, &d, (struct spot){ (enum part)(byte() % (SPOT_SHOW + 1)), byte() % WINDOWS });
-            if (r.w && r.h) for (int i = 0; i < 2; i++) ask = shell_pointer(&sh, &d, r.x + r.w / 2, r.y + r.h / 2, i ? 0 : 1);
-        } else ask = shell_pointer(&sh, &d, byte() * w / 255, byte() * h / 255, what >> 3);
+            if (r.w && r.h) for (int i = 0; i < 2; i++) {
+                if (i && what & 64) news();                    // while the button is down
+                ask = hand(r.x + r.w / 2, r.y + r.h / 2, i ? 0 : 1);
+            }
+        } else ask = hand(byte() * w / 255, byte() * h / 255, what >> 3);
         MUST(ask != ASK_SERVER || (sh.row >= 0 && sh.row < d.count));
         MUST(ask == ASK_NOTHING || sh.used);
         sane(w, h);
