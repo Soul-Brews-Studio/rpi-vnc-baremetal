@@ -4,7 +4,7 @@ It says "ready", waits until the program gets there, and goes away again. /pi/ke
   power PORT S C    the hub that reports something next has just lost the power of its sockets 1 and 2; PORT 0: it says so itself, with status S and
                     change C; else its socket PORT says it. Asked again, it answers as it is
   edge N            the memory for the next N bytes begins 64 bytes before a multiple of 64 KB; says where these N bytes from a device go
-  contexts N        where the controller keeps the next N devices
+  contexts          when the next device is there: where the controller keeps each of them
   held              the controller does not let go of the next device that is pulled out
   requests [AT...]  the requests that are open: how many, and their buffers; then for each buffer AT whether it is still in use"""
 import json, signal, socket, struct, subprocess, sys
@@ -127,12 +127,11 @@ def edge(n):
     print(get(4))
 
 
-def contexts(n):
-    for _ in range(int(n)):
-        go("CXHCISlotManager::AssignDevice")
-        place = word(get(0) + 16) + 8 * (get(1) & 255)
-        go(get(LR))
-        print(word(place))
+def contexts():
+    go("CXHCISlotManager::AssignDevice")
+    table = word(get(0) + 16)
+    go(get(LR))
+    print(json.dumps([at for at, in struct.iter_unpack("<Q", read(table + 8, 8 * 32)) if at]))
 
 
 def held():
