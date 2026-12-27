@@ -147,7 +147,7 @@ async function desktop() {                                     // Cat Lab OS und
   await sleep(200);
   await shot('23-four-windows');
   await tap1(200, 600);
-  check('a click brings another one to the front', await red(46, 509) && !await red(98, 137));
+  check('a click brings another one to the front', await red(46, 499) && !await red(98, 137));
 
   await tap1(80, 15);
   const blue = async () => { const p = await pixel(20, 85); return p[2] > 200 && p[0] < 60; };
