@@ -7,6 +7,12 @@
 
 static int failed;
 
+#ifdef WIFI
+#define WIFI_SAID "wifi=cafe/12345678/TH "
+#else
+#define WIFI_SAID "wifi "
+#endif
+
 static void check(const char *what, const char *got, const char *wanted)
 {
     bool same = !strcmp(got, wanted);
@@ -51,6 +57,7 @@ static const char *describe(const struct settings *s)          // only what is n
     if (s->port != 5900) SAY("port=%d ", s->port);
     if (s->view_only) SAY("view_only ");
     if (s->stats) SAY("stats ");
+    if (s->desktop) SAY("desktop ");
     if (*s->user) SAY("user=%s ", s->user);
     if (*s->password) SAY("password=%s ", s->password);
     if (s->fixed) SAY("address=%s/%s ", dotted(s->address), dotted(s->mask));
@@ -58,8 +65,13 @@ static const char *describe(const struct settings *s)          // only what is n
     if (strcmp(dotted(s->dns), "0.0.0.0")) SAY("dns=%s ", dotted(s->dns));
     if (s->width || s->height) SAY("resolution=%dx%d ", s->width, s->height);
     if (strcmp(s->keyboard, "us")) SAY("keyboard=%s ", s->keyboard);
+#ifdef WIFI
+    if (*s->wifi || *s->wifi_password || *s->wifi_country) SAY("wifi=%s/%s/%s ", s->wifi, s->wifi_password, s->wifi_country);
+#else
     if (s->wifi) SAY("wifi ");
+#endif
     if (s->start) SAY("start ");
+    if (s->idle_dns) SAY("idle_dns ");
     if (*s->error) SAY("ERROR %s", s->error);
     return to;
 }
@@ -101,7 +113,7 @@ static const char *card(size_t *size)                          // ../card/vnc.tx
 static void files(void)
 {
     static const char *const names[] = { "server", "port", "user", "password", "view_only", "address", "gateway", "dns",
-                                         "resolution", "keyboard", "stats" };
+                                         "resolution", "keyboard", "stats", "desktop" };
     static char got[300], windows[20000];
     struct settings s;
     size_t size, n = 0;
@@ -131,9 +143,9 @@ static void files(void)
     TRY("everything filled in",
         "server = 192.0.2.20\nport = 5901\nuser = anna\npassword = secret\nview_only = yes\nwifi = cafe\n"
         "wifi_password = 12345678\nwifi_country = TH\naddress = 192.0.2.10/24\ngateway = 192.0.2.1\ndns = 198.51.100.53\n"
-        "resolution = 1280x720\nkeyboard = us,th\nstats = yes\nstart = /usr/bin/x\n",
-        "server=192.0.2.20 port=5901 view_only stats user=anna password=secret address=192.0.2.10/255.255.255.0 "
-        "gateway=192.0.2.1 dns=198.51.100.53 resolution=1280x720 keyboard=us,th wifi start ");
+        "resolution = 1280x720\nkeyboard = us,th\nstats = yes\ndesktop = yes\nstart = /usr/bin/x\n",
+        "server=192.0.2.20 port=5901 view_only stats desktop user=anna password=secret address=192.0.2.10/255.255.255.0 "
+        "gateway=192.0.2.1 dns=198.51.100.53 resolution=1280x720 keyboard=us,th " WIFI_SAID "start ");
     settings_read(&s, NULL, 0);
     check("no file", describe(&s), "ERROR There is no vnc.txt on the SD card");
     TRY("an empty file", "", "");
@@ -160,6 +172,8 @@ static void forgiving(void)
         "stats ERROR vnc.txt, line 6: there is no setting \"prot\"");
     TRY("no line end at the end", "port = 5901", "port=5901 ");
     TRY("spaces and capitals", "  Server=mac.local  \n\tView_Only =  YES\n", "server=mac.local view_only ");
+    TRY("the desktop", "desktop = yes\n", "desktop ");
+    TRY("... and not", "desktop = yes\ndesktop = no\n", "");
     TRY("tabs", "\tstats\t=\tyes\t\n", "stats ");
     TRY("a password with = and #", "password = a=b#c\n", "password=a=b#c ");
     TRY("spaces inside of a password", "password =  a  b \n", "password=a  b ");
@@ -180,6 +194,7 @@ static void mistakes(void)
     TRY("only the first mistake is told, and the other lines count", "a = 1\nresolution = 640x480\nb = 2\n",
         "resolution=640x480 ERROR vnc.txt, line 1: there is no setting \"a\"");
     refuse("stats", "on|1|true|y", "stats is yes or no");
+    refuse("desktop", "on|1|maybe", "desktop is yes or no");
     refuse("View_Only", "yes no", "View_Only is yes or no");
     refuse("port", "0|65536|59000000|-1|5900x|590:|vnc|18446744073709557516", "port is a number, usually 5900");
     TRY("the smallest port", "port = 1\n", "port=1 ");
@@ -255,18 +270,17 @@ static void servers(void)
 
 static void addresses(void)
 {
-    static const uint32_t masks[] = {                          // /1 to /31, from Python
+    static const uint32_t masks[] = {                          // /1 to /30, from Python
         0x80000000, 0xc0000000, 0xe0000000, 0xf0000000, 0xf8000000, 0xfc000000, 0xfe000000, 0xff000000,
         0xff800000, 0xffc00000, 0xffe00000, 0xfff00000, 0xfff80000, 0xfffc0000, 0xfffe0000, 0xffff0000,
         0xffff8000, 0xffffc000, 0xffffe000, 0xfffff000, 0xfffff800, 0xfffffc00, 0xfffffe00, 0xffffff00,
-        0xffffff80, 0xffffffc0, 0xffffffe0, 0xfffffff0, 0xfffffff8, 0xfffffffc, 0xfffffffe
+        0xffffff80, 0xffffffc0, 0xffffffe0, 0xfffffff0, 0xfffffff8, 0xfffffffc
     };
     static const struct { const char *address, *gateway; bool inside; } gateways[] = {     // from Python. 198.18.x.x: for tests
         { "192.0.2.10/24", "192.0.2.1", true },          { "192.0.2.10/24", "198.51.100.1", false },
         { "192.0.2.10/25", "192.0.2.126", true },        { "192.0.2.10/25", "192.0.2.129", false },
         { "198.51.100.130/26", "198.51.100.129", true }, { "198.51.100.130/26", "198.51.100.193", false },
         { "198.51.100.6/30", "198.51.100.5", true },     { "198.51.100.6/30", "198.51.100.9", false },
-        { "198.51.100.6/31", "198.51.100.7", true },     { "198.51.100.6/31", "198.51.100.5", false },
         { "198.18.5.4/22", "198.18.7.254", true },       { "198.18.5.4/22", "198.18.8.1", false },
         { "198.18.5.4/15", "198.19.255.254", true },     { "198.18.5.4/15", "198.51.100.1", false },
         { "169.254.10.10/16", "169.254.200.1", true },   { "169.254.10.10/16", "192.0.2.1", false },
@@ -275,13 +289,13 @@ static void addresses(void)
     char file[100], what[100];
     struct settings s;
     int right = 0;
-    for (int bits = 1; bits <= 31; bits++) {
+    for (int bits = 1; bits <= 30; bits++) {
         read_bytes(&s, file, snprintf(file, sizeof file, "address = 192.0.2.10/%d\n", bits));
         uint32_t mask = (uint32_t)s.mask[0] << 24 | s.mask[1] << 16 | s.mask[2] << 8 | s.mask[3];
         right += s.fixed && !*s.error && !strcmp(dotted(s.address), "192.0.2.10") && mask == masks[bits - 1];
     }
     snprintf(what, sizeof what, "%d", right);
-    check("all 31 masks", what, "31");
+    check("all 30 masks", what, "30");
     for (size_t i = 0; i < sizeof gateways / sizeof *gateways; i++) {
         int size = snprintf(file, sizeof file, "gateway = %s\naddress = %s\n", gateways[i].gateway, gateways[i].address);
         read_bytes(&s, file, size);
@@ -295,6 +309,28 @@ static void addresses(void)
     // No machine can have these: nobody, oneself, groups, everybody. Then the name of a network; and with /32 it is alone
     refuse("address", "0.0.0.0/24|0.0.0.0/0|127.0.0.1/8|224.0.0.251/24|239.1.2.3/8|240.0.0.1/4|255.255.255.255/24|192.0.2.255/24|"
            "192.0.2.127/25|192.0.2.0/24|192.0.2.128/25|198.18.0.0/15|192.0.2.10/32", "address is dhcp, or like 192.0.2.10/24");
+    refuse("address", "10.0.0.2/31|192.0.2.10/31|192.0.2.11/31",               // right, but the network of Circle cannot do it
+           "/31 does not work in this version, only a larger network like 192.0.2.10/24");
+    static const struct { const char *address, *gateway, *error; } nobody[] = {
+        #define OWN "vnc.txt: gateway is the address of this Pi, and has to be that of the router"
+        #define WHOLE "vnc.txt: gateway is an address of the whole network, and has to be that of the router"
+        { "10.0.0.2/24", "10.0.0.2", OWN }, { "10.0.0.2/24", "10.0.0.255", WHOLE }, { "10.0.0.2/24", "10.0.0.0", WHOLE },
+        { "198.51.100.6/30", "198.51.100.6", OWN }, { "198.51.100.6/30", "198.51.100.7", WHOLE },
+        { "198.51.100.6/30", "198.51.100.4", WHOLE }, { "192.0.2.10/25", "192.0.2.127", WHOLE },
+        { "198.18.5.4/22", "198.18.7.255", WHOLE },
+    };
+    for (size_t i = 0; i < sizeof nobody / sizeof *nobody; i++) {
+        snprintf(what, sizeof what, "address %s, gateway %s", nobody[i].address, nobody[i].gateway);
+        read_bytes(&s, file, snprintf(file, sizeof file, "address = %s\ngateway = %s\n", nobody[i].address, nobody[i].gateway));
+        check(what, s.gateway[0] ? "it is still there" : s.error, nobody[i].error);
+    }
+    TRY("an address like that in a larger network", "address = 198.18.5.4/22\ngateway = 198.18.6.0\n",
+        "address=198.18.5.4/255.255.252.0 gateway=198.18.6.0 ");
+    TRY("dns without a fixed address: no error, but it does nothing", "dns = 192.0.2.53\n", "dns=192.0.2.53 idle_dns ");
+    TRY("... also when the address was a fixed one before", "dns = 192.0.2.53\naddress = 192.0.2.10/24\naddress = dhcp\n",
+        "dns=192.0.2.53 idle_dns ");
+    TRY("dns with a fixed address", "dns = 192.0.2.53\naddress = 192.0.2.10/24\n",
+        "address=192.0.2.10/255.255.255.0 dns=192.0.2.53 ");
     refuse("gateway", "0.0.0.0|224.0.0.251|255.255.255.0|127.0.0.1|192.0.2.1/24|192.0.2.|1|router",
            "gateway is an address like 192.0.2.1");
     refuse("dns", "0.0.0.0|192.0.2.1 198.51.100.1", "dns is an address like 192.0.2.1");
@@ -302,6 +338,40 @@ static void addresses(void)
     TRY("one cable straight to the other computer", "address = 169.254.10.10/16\n", "address=169.254.10.10/255.255.0.0 ");
 }
 
+#ifdef WIFI
+static void with_wifi(void)
+{
+    static const char hex[] = "0123456789abcdefABCDEF0123456789abcdefABCDEF0123456789abcdefABCD";
+    char file[300], want[300];
+    TRY("Wi-Fi", "wifi = Cafe \"home\"\nwifi_password = a b=c#d1\nwifi_country = th\n", "wifi=Cafe \"home\"/a b=c#d1/TH ");
+    TRY("a name in Thai", "wifi = \u0e1a\u0e49\u0e32\u0e19\nwifi_password = 12345678\nwifi_country = DE\n", "wifi=\u0e1a\u0e49\u0e32\u0e19/12345678/DE ");
+    TRY("Wi-Fi without its password: the radio stays off", "wifi = cafe\nwifi_country = TH\n",
+        "wifi=//TH ERROR vnc.txt: wifi needs wifi_password too: this version joins only networks that have a password");
+    TRY("Wi-Fi without its country", "wifi = cafe\nwifi_password = 12345678\n",
+        "wifi=/12345678/ ERROR vnc.txt: wifi needs wifi_country too, like TH: each country has its own radio rules");
+    TRY("7 characters", "wifi_password = 1234567\n", "ERROR vnc.txt, line 1: a Wi-Fi password has 8 to 63 characters");
+    snprintf(file, sizeof file, "wifi = a\nwifi_country = US\nwifi_password = %.63s\n", hex);
+    snprintf(want, sizeof want, "wifi=a/%.63s/US ", hex);
+    try_bytes("63 characters", file, strlen(file), want);
+    snprintf(file, sizeof file, "wifi = a\nwifi_country = US\nwifi_password = %s\n", hex);
+    snprintf(want, sizeof want, "wifi=a/%s/US ", hex);
+    try_bytes("the key itself, 64 digits", file, strlen(file), want);
+    snprintf(file, sizeof file, "wifi_password = %.63sg\n", hex);
+    try_bytes("64 characters, but no key", file, strlen(file), "ERROR vnc.txt, line 1: a Wi-Fi password has 8 to 63 characters");
+    snprintf(file, sizeof file, "wifi_password = %s0\n", hex);
+    try_bytes("65 characters", file, strlen(file), "ERROR vnc.txt, line 1: a Wi-Fi password has 8 to 63 characters");
+    for (const char *const *c = (const char *const[]){ "49", "T", "THA", "T1", "Thailand", "[H", "\u0e44\u0e17", NULL }; *c; c++) {
+        snprintf(file, sizeof file, "wifi_country = %s\n", *c);
+        try_bytes("a country that is none", file, strlen(file), "ERROR vnc.txt, line 1: wifi_country is two letters, like TH or DE");
+    }
+    snprintf(file, sizeof file, "wifi = %.32s\nwifi_password = 12345678\nwifi_country = TH\n", hex);
+    snprintf(want, sizeof want, "wifi=%.32s/12345678/TH ", hex);
+    try_bytes("a name of 32 bytes, the longest", file, strlen(file), want);
+    snprintf(file, sizeof file, "wifi = %.33s\nwifi_password = 12345678\nwifi_country = TH\n", hex);
+    try_bytes("a name of 33 bytes", file, strlen(file), "wifi=/12345678/TH ERROR vnc.txt, line 1: wifi is too long");
+    TRY("Wi-Fi left empty", "wifi =\nwifi_password =\nwifi_country =\n", "");
+}
+#else
 static void no_wifi(void)                                      // settings that only the other version has: noticed, not checked
 {
     TRY("Wi-Fi", "wifi = Cafe \"home\"\nwifi_password = a b=c#d1\nwifi_country = th\n", "wifi ");
@@ -310,6 +380,7 @@ static void no_wifi(void)                                      // settings that 
     TRY("start", "start = /usr/bin/something --else\n", "start ");
     TRY("start and Wi-Fi left empty", "start =\nwifi =\n", "");
 }
+#endif
 
 int main(int argc, char **argv)
 {
@@ -320,6 +391,10 @@ int main(int argc, char **argv)
     lengths();
     servers();
     addresses();
+#ifdef WIFI
+    with_wifi();
+#else
     no_wifi();
+#endif
     return failed;
 }

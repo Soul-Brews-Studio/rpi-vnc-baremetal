@@ -151,16 +151,19 @@ static void a(unsigned ttl, const char *host, const char *address)
 static const char *seeds;                                      // a directory for fuzz-find.c: what each finder hears goes there
 static FILE *seed;
 
+static const char *wanted_server;                              // for the next finder
+
 static struct finder *start(const char *host)
 {
     static int count;
-    struct finder *f = find_new(host);
+    struct finder *f = find_new(host, wanted_server);
     if (!f) abort();
     if (seeds) {
         char path[300];
         snprintf(path, sizeof path, "%s/%03d", seeds, count++);
         if (seed) fclose(seed);
         if (!(seed = fopen(path, "wb"))) abort();
+        if (wanted_server) fprintf(seed, "=%s", wanted_server);
         fwrite(host ? host : "", 1, host ? strlen(host) + 1 : 1, seed);
     }
     return f;
@@ -552,6 +555,67 @@ static void limits(void)
     find_free(f);
 }
 
+static void announce(struct finder *f, const char *name)       // no more than that there is a server
+{
+    char server[100];
+    sprintf(server, "%s|" RFB, name);
+    begin();
+    ptr(120, RFB, server);
+    send_from(f, "192.0.2.99");
+}
+
+static void the_wanted_one(void)                               // "find Anna's Mac": it gets a place, however many came before it
+{
+    #define ANNAS "Anna\u2019s Mac|" RFB
+    #define ANNAS_IS_THERE "Anna\u2019s Mac 192.0.2.77:5900"
+    char name[60], ip[20], host[40];
+    wanted_server = "anna's mac";
+    for (int whole = 0; whole < 2; whole++) {                  // the others: only their names, or all about them
+        struct finder *f = start(NULL);
+        for (int i = 0; i < 20; i++) {
+            sprintf(name, whole ? "S%02d|" RFB : "S%02d", i);
+            sprintf(host, "h%d|local", i);
+            sprintf(ip, "192.0.2.%d", 10 + i);
+            if (whole) complete(name, host, 5900, ip), send_from(f, ip);
+            else announce(f, name);
+        }
+        struct found all[40];
+        expect_number("20 others: 16 of them", find_result(f, all, 40), whole ? 16 : 0);
+        begin();
+        part(1);                                               // a port before its server changes nothing
+        srv(120, ANNAS, "annas|local", 5900);
+        a(120, "annas|local", "192.0.2.77");
+        ptr(120, RFB, ANNAS);
+        send_from(f, "192.0.2.77");
+        expect_number("... and then the one that we want: no more than before", find_result(f, all, 40), whole ? 16 : 1);
+        expect("... it is there", strstr(found(f), ANNAS_IS_THERE) ? "yes" : found(f), "yes");
+        for (int i = 20; i < 40; i++) sprintf(name, "S%02d", i), announce(f, name);
+        send_from(f, "192.0.2.99");
+        expect("... and stays", strstr(found(f), ANNAS_IS_THERE) ? "yes" : found(f), "yes");
+        find_free(f);
+    }
+    struct finder *f = start(NULL);
+    for (int i = 0; i < 20; i++) {                             // the same name, written in other ways
+        strcpy(name, "ANNA'S MAC");
+        for (int k = 0; k < 5; k++) if (i >> k & 1) name[k > 3 ? 7 : k] += 'a' - 'A';
+        strcat(name, "|" RFB);
+        for (int k = 0; k < i; k++) announce(f, "S");
+        complete(name, "h|local", 5900, "192.0.2.1");
+        send_from(f, "192.0.2.1");
+    }
+    expect("in capitals it is the same server", found(f), "ANNA'S MAC 192.0.2.1:5900");
+    find_free(f);
+    f = start(NULL);                                           // two that are written alike: neither takes the place of the other
+    complete("Anna's Mac|" RFB, "b|local", 5900, "192.0.2.2");
+    send_from(f, "192.0.2.2");
+    for (int i = 0; i < 20; i++) sprintf(name, "S%02d", i), announce(f, name);
+    complete(ANNAS, "annas|local", 5900, "192.0.2.77");
+    send_from(f, "192.0.2.77");
+    expect("two with this name, and 20 others", found(f), "Anna's Mac 192.0.2.2:5900, " ANNAS_IS_THERE);
+    find_free(f);
+    wanted_server = NULL;
+}
+
 static void one_computer(void)
 {
     struct finder *f = start(NULL);
@@ -699,12 +763,12 @@ static void broken(void)                                       // recorded answe
     int wrong = 0;
     for (size_t i = 0; i < sizeof file / sizeof *file; i++) {
         load(file[i]);
-        struct finder *f = find_new(NULL);
+        struct finder *f = find_new(NULL, NULL);
         hear(f, packet, size, from);
         int count = find_result(f, all, 16);
         find_free(f);
         for (size_t n = 0; n < size; n++) {
-            f = find_new(NULL);
+            f = find_new(NULL, NULL);
             hear(f, packet, n, from);
             for (int k = find_result(f, list, 16) - 1; k >= 0; k--) {
                 int there = 0;
@@ -865,6 +929,7 @@ int main(int argc, char **argv)
     addresses();
     changes();
     limits();
+    the_wanted_one();
     one_computer();
     names();
     compressed();

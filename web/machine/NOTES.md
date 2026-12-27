@@ -1,0 +1,75 @@
+# The whole machine in a web page
+
+The unchanged `kernel8-rpi4.img` boots in QEMU 11.2.0 (`-M raspi4b`), which is compiled to WebAssembly and runs in Chrome. The page shows
+the monitor and the serial port, and plays keyboard, mouse and everything behind the network cable. No server part, no request to another host.
+
+    KERNEL=.../out/kernel8-rpi4.img CARD=.../out/rpi-vnc-baremetal.img web/machine/build-qemu.sh     # -> .work/web-out/machine/
+    python3 web/machine/serve.py .work/web-out/machine 6496                                          # -> http://127.0.0.1:6496/
+    node --experimental-websocket web/machine/try.mjs OUTFOLDER http://127.0.0.1:6496/ 75 40:shot    # Chrome does it by itself
+
+The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (threads). GitHub Pages does not send them.
+`?size=800x450` gives the Pi a smaller monitor: it is faster. From 640x400, which is the kernel's own limit, to 1920x1080.
+
+## The files
+
+| File | What |
+|---|---|
+| `Dockerfile`, `build-qemu.sh`, `in-box.sh` | the tool box (Emscripten 5.0.2), and the build in it. Every download has its checksum |
+| `cat.mak` | the devices in this QEMU. Four of them (`ARM_GIC`, `OR_IRQ`, `SPLIT_IRQ`, `UNIMP`) and `PCIE_PORT`, `ARM_GICV5` are needed but not selected by QEMU's own `RASPI` |
+| `patches/page.patch` | 1 GB of memory instead of 2 (board revision a03111, a real one), cores 1 to 3 off, and wires to `page.c`: where the picture is, what keyboard and tablet still hold |
+| `page.c` | goes into QEMU as `net/page.c`: picture, keys, mouse, network frames. The page calls its functions |
+| `patches/wasm-jit.patch` | Kohei Tokunaga's code generator for WebAssembly (v4, January 2026), moved from 10.2.50 to 11.2.0 |
+| `machine.js`, `index.html`, `machine.css` | the page |
+| `cable.js` | the network: ARP, DHCP, mDNS, TCP for one connection. The computer in it is `../viewer/demo.js` |
+| `ticker.js` | the clock of that network, which also goes on in a tab in the background |
+| `serve.py` | the two headers, 127.0.0.1 only. For both pages |
+| `test.mjs` | checks the page: wrong sizes, an emulator that ends or crashes, no memory, a touch screen, fast typing, a tab in the background |
+| `try.mjs` | drives the page in a headless Chrome: pictures, times, serial log; names every request to another host |
+
+## Measured
+
+27 December 2026, headless Chrome 156 on a Core i5-12600K (16 threads) that was busy with other work, 1280x720 (`test.mjs`, one run each).
+Times after the click:
+
+| Load of the computer | First picture (the cat, not the black one before) | Desktop of the demo computer | 21 letters typed at once have arrived after |
+|---|---|---|---|
+| about 31 | 4.1 s | 36 s | 8 s |
+| 35 to 57 | 6.5 s | 81 s | 21 s |
+| 69, 59 | 37 s, 8.2 s | 215 s, 114 s | 46 s, 30 s |
+
+- 18 MB to load
+- new pictures each second with the demo computer's desktop: 10 to 26
+- not measured on a computer with nothing else to do
+- an earlier version of this page, at a load of 40 to 45: 0.91 to 0.99 GB for the whole Chrome at its peak
+
+## Decisions
+
+- **Upstream 11.2.0 and not ktock/qemu-wasm:** that fork is QEMU 8.2.0; the network port (GENET) and PCI Express of the Pi 4 came in 11.2.
+  11.2.0 builds with Emscripten by itself, but only with the interpreter (TCI). `MODE=tci` builds that; it was never measured here.
+- **wasm64 code with 32-bit addresses** (`-sMEMORY64=2`): 1344 MB are enough, and browsers check such addresses for free.
+- **The picture** is read out of the Pi's own frame buffer, on the browser's thread, 60 times a second. It can show half of a new picture; a monitor does, too.
+- **The clock of the Pi counts instructions** (`-icount shift=3`: 8 ns for each) while it is busy, and goes on by itself while it waits. With the
+  clock of the computer, a load of 63 to 75 made the Pi so late that it gave up on everything ("it takes too long to log in"), and in 2 of 2 runs
+  there was no remote picture after 4 minutes; with this, 8 of 8 runs had one, after 98 to 215 s, at a load of 44 to 75. The price: the Pi's own
+  times (serial port, top right on its screen) pass more slowly than ours. Shifts 0, 2, 3, 4 were tried twice each: the differences are smaller than those between two runs. 3 leaves
+  a wide margin: the remote picture is there when the Pi's clock says 5 s. It also makes a patched watchdog unnecessary, which an earlier version had.
+- **Keys and clicks** wait in `page.c` until the Pi has read those before. QEMU's keyboard keeps 16 events and drops the rest, also that a key
+  went up, which the Pi then repeats for ever; and its tablet moves a click that was not read yet to where the pointer is now.
+- **When QEMU ends:** a crash of a thread comes as an error of its worker, but an `exit()` tells the page nothing. So QEMU's timer counts, and
+  after 30 looks (30 s) without a new number the page says that it has stopped.
+- **The network** is a QEMU hub with our own plug in it. A slow Pi may not answer for seconds, so TCP waits 8 s before it sends again.
+
+## Known limits
+
+- The numbers of the panel (Ctrl+Alt+S) are those of the emulated Pi, which has no real temperature.
+- "Power on" works once; to start again, load the page again.
+- Only Chrome 156 on Linux was tried. It needs about 1.4 GB of address space, so it is not for phones.
+- In the background the Pi goes on, and takes as much of the processor as before.
+- Seen once, with the clock of the computer: "connection ended after 0 s: the address of this Pi has changed", then it connected
+  again by itself. That is the kernel, not the emulator: `own` in `src/pi/view.cpp` is still empty between the login and `stay_connected()`, and when `every_second()` runs just then, it
+  ends the connection. Slowness makes it likely here; a real Pi has only a very short moment for it.
+
+## Licences
+
+`SOURCE.txt` goes with the page, and the whole texts: `LICENCES-emulator.txt` for the emulator, the others as on the SD card. QEMU is GPL
+version 2: whoever publishes the page has to offer the source of this very build too, which is QEMU's archive, `tools/qemu.patch`, this folder, and the libraries at the addresses in `build-qemu.sh`.

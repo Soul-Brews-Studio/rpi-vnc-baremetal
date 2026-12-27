@@ -37,6 +37,7 @@ void say(const char *fmt, ...)
     port->Write(line, n);
 }
 
+#ifndef WIFI
 // We have no driver for the SD card. The firmware puts vnc.txt into memory, as it would do with the initramfs of Linux (see config.txt),
 // and writes into the device tree where it is.
 static size_t read_card(char *to, size_t size, bool *found)
@@ -54,12 +55,15 @@ static size_t read_card(char *to, size_t size, bool *found)
     memcpy(to, (const void *)at[0], n);
     return n;
 }
+#endif
 
 int main(void)
 {
     static char file[65536];                                   // first of all: this memory is soon used for something else
     bool found;
+#ifndef WIFI
     size_t n = read_card(file, sizeof file, &found);
+#endif
 
     CKernelOptions options;
     CDeviceNameService names;
@@ -73,10 +77,20 @@ int main(void)
     port = &serial;
     if (!serial.Initialize(115200) || !logger.Initialize(&serial) || !interrupts.Initialize() || !timer.Initialize()) return EXIT_HALT;
     say("rpi-vnc-baremetal on a %s", CMachineInfo::Get()->GetMachineName());
+    say("processor: up to %u MHz, slower above %u C", speed.GetMaxClockRate() / 1000000, options.GetSoCMaxTemp());
+
+#ifdef WIFI                                                    // the chip needs files from the card, so there is a driver for it
+    size_t n = wifi_card(file, sizeof file, &found);
+#endif
 
     static struct settings s;
     settings_read(&s, found ? file : NULL, n);
     if (*s.error) say("%s", s.error);
+#ifdef WIFI
+    if (s.start) say("start in vnc.txt does nothing in this version");
+#else
     if (s.wifi || s.start) say("%s in vnc.txt does nothing in this version", s.wifi ? "wifi" : "start");
+#endif
+    if (s.idle_dns) say("dns in vnc.txt does nothing, it needs a fixed address");
     view(&s);
 }

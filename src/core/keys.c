@@ -7,6 +7,7 @@
 
 #define TOO_MANY_KEYS 0x01                                     // usages of HID page 7
 #define KEY_S 0x16
+#define KEY_D 0x07
 #define LEFT_CTRL 0xe0                                         // the first of the eight modifiers
 #define WAIT 400                                               // ms until a key repeats, and then for each time
 #define AGAIN 40
@@ -28,7 +29,7 @@ bool keys_init(struct keys *k, const char *layout)
     const struct keymap *first = named(layout, comma ? (size_t)(comma - layout) : strlen(layout));
     const struct keymap *second = comma ? named(comma + 1, strlen(comma + 1)) : NULL;
     if (!first || (comma && !second)) return false;
-    *k = (struct keys){ .key = k->key, .stats = k->stats, .ctx = k->ctx, .map = { first, second }, .num = true };
+    *k = (struct keys){ .key = k->key, .stats = k->stats, .desk = k->desk, .ctx = k->ctx, .map = { first, second }, .num = true };
     return true;
 }
 
@@ -47,7 +48,11 @@ static uint32_t symbol(const struct keys *k, uint8_t usage, int on)            /
     const struct keymap_key *key = k->group ? find(k->map[1], usage, first->letters) : NULL;
     if (!key) key = find(first, usage, 0);                     // a key that the second layout does not have is that of the first
     if (!key) key = find(keymaps, usage, 0);
-    return key ? keymap_symbols[key->symbols + keymap_columns[key->columns][on] - '0'] : 0;
+    if (!key) return 0;
+    uint32_t keysym = keymap_symbols[key->symbols + keymap_columns[key->columns][on] - '0'];
+    if (keysym >> 8 != 0x1008fe) return keysym;
+    // A command for the X server at this keyboard, like Ctrl+Alt+F2 (XF86Switch_VT_2): the one that we show needs the key itself
+    return keymap_symbols[key->symbols + keymap_columns[key->columns][on & ~(SHIFT | CTRL | ALT)] - '0'];
 }
 
 // ---- modifiers
@@ -85,6 +90,9 @@ static void press(struct keys *k, uint8_t usage, uint32_t ms)
     k->held = 0;
     if (usage == KEY_S && on & CTRL && on & ALT) {
         k->stats(k->ctx);
+    } else if (usage == KEY_D && on & CTRL && on & ALT) {
+        keys_let_go(k);
+        k->desk(k->ctx);
     } else if (k->map[1] && ((is == SHIFT && on & ALT) || (is == ALT && on & SHIFT))) {
         k->group ^= 1;
     } else if (keysym) {
@@ -102,6 +110,11 @@ static void release(struct keys *k, uint8_t usage)
     k->sent[usage] = 0;
     if (k->held == usage) k->held = 0;
     if (keysym) k->key(k->ctx, keysym, false);
+}
+
+void keys_let_go(struct keys *k)                               // a finger that stays down does nothing more until it has been up
+{
+    for (int u = 0; u < 256; u++) release(k, u);
 }
 
 static void which_are_down(const struct keys *k, bool down[256])               // on any of the keyboards

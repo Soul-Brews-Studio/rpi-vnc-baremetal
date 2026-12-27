@@ -22,6 +22,7 @@ struct entry {                                                 // what we know a
 struct finder {
     bool all;                                                  // all servers, and not one computer
     unsigned heard;                                            // how many answers
+    char wanted[128];                                          // the server that always gets a place, as people write it; or empty
     struct entry entry[ENTRIES];
 };
 
@@ -166,6 +167,24 @@ static const uint8_t *address_of(const struct finder *f, const struct entry *ser
 
 // ---- the three kinds of answers. A goodbye takes back what was said before
 
+static bool is_wanted(const struct finder *f, const uint8_t *name)
+{
+    struct found one;                                          // its name is cut here as it will be in the result
+    readable(one.name, sizeof one.name, name, service_at(name));
+    return *f->wanted && find_same_name(one.name, f->wanted);
+}
+
+static bool make_room(struct finder *f)                        // for the server that is wanted: another one goes
+{
+    for (int i = 0; i < ENTRIES; i++) {
+        struct entry *e = &f->entry[i];
+        if (!e->server || is_wanted(f, e->name)) continue;
+        memset(e, 0, sizeof *e);
+        return true;
+    }
+    return false;
+}
+
 static void take_server(struct finder *f, const uint8_t *name, bool goodbye)
 {
     struct entry *e = entry_for(f, name, KNOWN);
@@ -173,7 +192,7 @@ static void take_server(struct finder *f, const uint8_t *name, bool goodbye)
     for (int i = 0; i < ENTRIES; i++) servers += f->entry[i].server;
     if (goodbye) {
         if (e) memset(e, 0, sizeof *e);
-    } else if (!(e && e->server) && servers < SERVERS) {
+    } else if (!(e && e->server) && (servers < SERVERS || (is_wanted(f, name) && make_room(f)))) {
         e = entry_for(f, name, NEEDED);
         if (e) e->server = true;
     }
@@ -299,11 +318,12 @@ static bool ask_all(const struct finder *f, int first, uint8_t *packet, size_t *
 
 // ---- for the program around it
 
-struct finder *find_new(const char *host)
+struct finder *find_new(const char *host, const char *name)
 {
     struct finder *f = calloc(1, sizeof *f);
     if (!f) return NULL;
     f->all = !host;
+    if (name) text(f->wanted, sizeof f->wanted, "%s", name);
     if (host) {                                                // like a server that runs on the computer with its own name
         write_name(f->entry[0].name, host);
         write_name(f->entry[0].host, host);

@@ -87,13 +87,20 @@ static void address(const struct line *l, uint8_t to[4])
     else wrong(l->s, l->number, "%s is an address like 192.0.2.1", l->name);
 }
 
-static bool network(struct settings *s, const char *value)     // 192.0.2.10/24
+static bool network(const struct line *l)                      // 192.0.2.10/24
 {
+    struct settings *s = l->s;
+    const char *value = l->value;
     uint8_t a[4];
     int bits;
     if (!machine(&value, a) || *value++ != '/' || !number(value, 1, 31, &bits)) return false;   // with /32 it would be alone
+    if (bits == 31) {                                          // Circle would take one of the two for everybody
+        wrong(s, l->number, "/31 does not work in this version, only a larger network like 192.0.2.10/24");
+        return true;
+    }
     uint32_t mask = ~0u << (32 - bits), host = whole(a) & ~mask;
-    if (bits < 31 && (!host || host == ~mask)) return false;   // that is the network itself, or everybody in it
+    if (!host || host == ~mask) return false;                  // that is the network itself, or everybody in it
+    s->fixed = true;
     memcpy(s->address, a, sizeof a);
     for (int i = 0; i < 4; i++) s->mask[i] = mask >> (24 - 8 * i);
     return true;
@@ -102,8 +109,7 @@ static bool network(struct settings *s, const char *value)     // 192.0.2.10/24
 static void own_address(const struct line *l)
 {
     if (!strcasecmp(l->value, "dhcp")) l->s->fixed = false;
-    else if (network(l->s, l->value)) l->s->fixed = true;
-    else if (*l->value) wrong(l->s, l->number, "address is dhcp, or like 192.0.2.10/24");
+    else if (*l->value && !network(l)) wrong(l->s, l->number, "address is dhcp, or like 192.0.2.10/24");
 }
 
 static void resolution(const struct line *l)
@@ -118,6 +124,27 @@ static void resolution(const struct line *l)
     else
         l->s->width = w, l->s->height = h;
 }
+
+#ifdef WIFI
+static void wifi_password(const struct line *l)
+{
+    const char *p = l->value;
+    const size_t n = strlen(p);
+    size_t hex = 0;
+    while ((p[hex] >= '0' && p[hex] <= '9') || ((p[hex] | 32) >= 'a' && (p[hex] | 32) <= 'f')) hex++;
+    if (n && (n < 8 || n > 64 || (n == 64 && hex < n))) wrong(l->s, l->number, "a Wi-Fi password has 8 to 63 characters");
+    else if (n) memcpy(l->s->wifi_password, p, n + 1);
+}
+
+static void wifi_country(const struct line *l)
+{
+    const char *c = l->value;
+    if (!*c) return;
+    const char a = c[0] & ~32, b = c[1] & ~32;                 // capital letters
+    if (a < 'A' || a > 'Z' || b < 'A' || b > 'Z' || c[2]) wrong(l->s, l->number, "wifi_country is two letters, like TH or DE");
+    else l->s->wifi_country[0] = a, l->s->wifi_country[1] = b;
+}
+#endif
 
 static bool is(const struct line *l, const char *name) { return !strcasecmp(l->name, name); }
 
@@ -135,9 +162,18 @@ static void set(const struct line *l)
     else if (is(l, "resolution")) resolution(l);
     else if (is(l, "keyboard")) words(l, s->keyboard, sizeof s->keyboard);
     else if (is(l, "stats")) yes_or_no(l, &s->stats);
+    else if (is(l, "desktop")) yes_or_no(l, &s->desktop);
+#ifdef WIFI
+    else if (is(l, "wifi")) words(l, s->wifi, sizeof s->wifi);
+    else if (is(l, "wifi_password")) wifi_password(l);
+    else if (is(l, "wifi_country")) wifi_country(l);
+    else if (is(l, "start")) s->start |= *l->value != 0;
+    else
+#else
     else if (is(l, "wifi")) s->wifi |= *l->value != 0;
     else if (is(l, "start")) s->start |= *l->value != 0;
     else if (!is(l, "wifi_password") && !is(l, "wifi_country"))
+#endif
         wrong(s, l->number, "there is no setting \"%.40s\"", l->name);
 }
 
@@ -189,13 +225,26 @@ static void finish_server(struct settings *s)
 
 static void finish_gateway(struct settings *s)
 {
-    uint32_t gateway = whole(s->gateway), mask = whole(s->mask);
+    uint32_t gateway = whole(s->gateway), mask = whole(s->mask), host = gateway & ~mask;
     if (!gateway) return;
     if (!s->fixed) wrong(s, 0, "gateway needs a fixed address, but address is dhcp");
     else if ((gateway & mask) != (whole(s->address) & mask)) wrong(s, 0, "gateway and address are not in the same network");
+    else if (gateway == whole(s->address)) wrong(s, 0, "gateway is the address of this Pi, and has to be that of the router");
+    else if (!host || host == ~mask) wrong(s, 0, "gateway is an address of the whole network, and has to be that of the router");
     else return;
     memset(s->gateway, 0, sizeof s->gateway);                  // the network may start in spite of the error, but not with this
 }
+
+#ifdef WIFI
+static void finish_wifi(struct settings *s)
+{
+    if (!*s->wifi) return;
+    if (!*s->wifi_password) wrong(s, 0, "wifi needs wifi_password too: this version joins only networks that have a password");
+    else if (!*s->wifi_country) wrong(s, 0, "wifi needs wifi_country too, like TH: each country has its own radio rules");
+    else return;
+    *s->wifi = 0;                                              // the radio stays off
+}
+#endif
 
 void settings_read(struct settings *s, const char *file, size_t size)
 {
@@ -215,4 +264,8 @@ void settings_read(struct settings *s, const char *file, size_t size)
     }
     finish_server(s);
     finish_gateway(s);
+#ifdef WIFI
+    finish_wifi(s);
+#endif
+    s->idle_dns = !s->fixed && whole(s->dns);                  // no error: such a card worked before anybody noticed
 }

@@ -30,7 +30,7 @@ static uint32_t *find(uint32_t keysym)
 static void on_key(void *ctx, uint32_t keysym, bool goes_down)
 {
     uint32_t *place = find(goes_down && !repeating ? 0 : keysym);
-    must(ctx == &k && keysym && place);
+    must(ctx == &k && keysym && place && keysym >> 8 != 0x1008fe);                                     // no command for an X server
     if (repeating) must(goes_down && (again || now - pressed >= 400));
     else *place = goes_down ? keysym : 0;
     if (goes_down && !repeating) pressed = now;
@@ -42,6 +42,12 @@ static void on_stats(void *ctx)
 {
     must(ctx == &k && (find(0xffe3) || find(0xffe4)));                                                 // Control_L, Control_R
     must(find(0xffe7) || find(0xffe8) || find(0xffe9) || find(0xffea));                                // Meta_L ... Alt_R
+}
+
+static void on_desk(void *ctx)
+{
+    must(ctx == &k && !k.held);
+    for (int i = 0; i < MOST; i++) must(!down[i]);             // all of them have been let go
 }
 
 static bool held(int usage)
@@ -90,7 +96,7 @@ static bool start(const uint8_t *data)
     if (data[0] < ' ') snprintf(layout, sizeof layout, data[0] & 1 ? "%s,%s" : "%s", first, second);
     else snprintf(layout, sizeof layout, "%.*s", NAMES, (const char *)data);
     memset(&k, 0xa5, sizeof k);
-    k.key = on_key, k.stats = on_stats, k.ctx = &k;
+    k.key = on_key, k.stats = on_stats, k.desk = on_desk, k.ctx = &k;
     memcpy(&before, &k, sizeof k);
     if (keys_init(&k, layout)) return true;
     must(!memcmp(&before, &k, sizeof k) && (data[0] >= ' ' || !*first || (data[0] & 1 && !*second)));

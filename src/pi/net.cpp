@@ -1,6 +1,12 @@
 // This Pi on the network, names, and the one connection to the VNC server. TCP/IP and the driver of the Ethernet port are Circle's.
+// Wi-Fi is in wifi.cpp.
 #include "pi.h"
+#ifdef WIFI
+#include <circle/bcm2835.h>
+#include <circle/memio.h>
+#else
 #include <circle/bcm54213.h>
+#endif
 #include <circle/net/dnsclient.h>
 #include <circle/net/error.h>
 #include <circle/net/in.h>
@@ -9,13 +15,53 @@
 #include <string.h>
 #include <strings.h>
 
-static CNetSubSystem *net;                                     // NULL: the Ethernet port does not work
+static CNetSubSystem *net;                                     // NULL: the Ethernet port does not work, or there is no Wi-Fi yet
 static CSocket *line;                                          // the connection
 static int writing;                                            // how many are in net_write now
 static uint8_t segment[2048];                                  // the last one that came in ...
 static int length, used;                                       // ... how long it is, and how much of it net_read gave away
 static uint64_t received;
 
+#ifdef WIFI
+static struct settings conf;
+
+void net_start(const struct settings *s)
+{
+    conf = *s;
+    wifi_start(s);
+}
+
+bool net_use(int type)
+{
+    static const char me[] = "rpi-vnc-baremetal";
+    const struct settings *s = &conf;
+    auto kind = (TNetDeviceType)type;
+    auto n = s->fixed ? new CNetSubSystem(s->address, s->mask, s->gateway, s->dns, me, kind) : new CNetSubSystem(0, 0, 0, 0, me, kind);
+    if (!n->Initialize(FALSE)) return false;
+    net = n;
+    return true;
+}
+
+struct network net_state(void)
+{
+    struct network n = { wifi_state(), false, "" };
+    n.cable = net && n.wifi == WIFI_JOINED;
+    const CIPAddress *ip = net ? net->GetConfig()->GetIPAddress() : NULL;
+    if (!ip || ip->IsNull()) return n;
+    const u8 *a = ip->Get();
+    text(n.address, sizeof n.address, "%d.%d.%d.%d", a[0], a[1], a[2], a[3]);
+    return n;
+}
+
+// The Wi-Fi chip has an interrupt line of its own to its SDIO controller. "wfi" does not sleep when an interrupt came in between.
+void net_sleep(void)
+{
+    enum { INTERRUPT = 0x30, CARD = 1 << 8 };
+    asm volatile("msr DAIFSet, #2");
+    if (!net || !(read32(ARM_EMMC_BASE + INTERRUPT) & CARD)) asm volatile("dsb sy; wfi");
+    asm volatile("msr DAIFClr, #2");
+}
+#else
 void net_start(const struct settings *s)
 {
     static const char me[] = "rpi-vnc-baremetal";
@@ -39,13 +85,14 @@ void net_sleep(void)
 {
     if (net) static_cast<CBcm54213Device *>(CNetDevice::GetNetDevice(NetDeviceTypeEthernet))->SleepUntilInterrupt();
 }
+#endif
 
 // ---- names
 
-static int find(const char *host, struct found *list, int max)                         // asks everybody on this network (mDNS)
+static int find(const char *host, const char *server, struct found *list, int max)     // asks everybody on this network (mDNS)
 {
     static const u8 everybody[] = { 224, 0, 0, 251 };
-    struct finder *f = find_new(host);
+    struct finder *f = find_new(host, server);
     uint8_t *packet = new uint8_t[1600];
     CSocket socket(net, IPPROTO_UDP);
     int count = 0;
@@ -73,7 +120,7 @@ static int find(const char *host, struct found *list, int max)                  
     return count;
 }
 
-int net_servers(struct found *list, int max) { return find(NULL, list, max); }
+int net_servers(const char *name, struct found *list, int max) { return find(NULL, name, list, max); }
 
 bool net_lookup(const char *host, uint8_t address[4])
 {
@@ -88,7 +135,7 @@ bool net_lookup(const char *host, uint8_t address[4])
     char name[140];                                            // "mac" is no name of the internet, but there may be a mac.local
     text(name, sizeof name, local ? "%s" : "%s.local", host);
     struct found f;
-    if (!find(name, &f, 1)) return false;
+    if (!find(name, NULL, &f, 1)) return false;
     memcpy(address, f.address, 4);
     return true;
 }
@@ -105,8 +152,10 @@ const char *net_connect(const uint8_t address[4], int port)
         return NULL;
     }
     net_close();
-    return e == -NET_ERROR_CONNECTION_REFUSED || e == -NET_ERROR_CONNECTION_RESET ? "The computer is there, but no VNC server runs on it"
-                                                                                  : "Nothing answers at this address";
+    if (e == -NET_ERROR_CONNECTION_REFUSED || e == -NET_ERROR_CONNECTION_RESET)
+        return "The computer is there, but no VNC server runs on it";
+    net->GetNetworkLayer()->ForgetNeighbors();                 // it may have another network card now
+    return "Nothing answers at this address";
 }
 
 bool net_read(void *to, size_t n, bool (*go_on)(void))

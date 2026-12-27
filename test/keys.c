@@ -20,21 +20,24 @@ static void expect(const char *what, const char *got, const char *wanted)
 static const struct { const char *name; uint8_t usage; } usages[] = {          // as printed on a US keyboard, on HID page 7
     { "Full", 0x01 }, { "0", 0x27 }, { "Enter", 0x28 }, { "Tab", 0x2b }, { "=", 0x2e }, { "[", 0x2f }, { ";", 0x33 },
     { "'", 0x34 }, { "Caps", 0x39 }, { "F1", 0x3a }, { "Print", 0x46 }, { "Pause", 0x48 }, { "Up", 0x52 }, { "Num", 0x53 },
+    { "KP/", 0x54 }, { "KP*", 0x55 }, { "KP-", 0x56 }, { "KP+", 0x57 }, { "F2", 0x3b }, { "F12", 0x45 },
     { "KP1", 0x59 }, { "KP.", 0x63 }, { "102nd", 0x64 }, { "Mute", 0x7f }, { "Ro", 0x87 }, { "Yen", 0x89 }, { "Henkan", 0x8a },
     { "Hangul", 0x90 }, { "Unknown", 0xa7 }, { "Ctrl", 0xe0 }, { "Shift", 0xe1 }, { "Alt", 0xe2 }, { "Win", 0xe3 },
     { "RCtrl", 0xe4 }, { "RShift", 0xe5 }, { "RAlt", 0xe6 }, { "RWin", 0xe7 },
 };
 static const struct { const char *name; uint32_t keysym; } keysyms[] = {       // as in X11; what is in ASCII stands for itself
-    { "sterling", 0xa3 }, { "acute", 0xb4 }, { "Udiaeresis", 0xdc }, { "agrave", 0xe0 }, { "eacute", 0xe9 },
+    { "sterling", 0xa3 }, { "acute", 0xb4 }, { "Udiaeresis", 0xdc }, { "agrave", 0xe0 }, { "eth", 0xf0 }, { "eacute", 0xe9 }, { "division", 0xf7 },
     { "udiaeresis", 0xfc }, { "Cyrillic_yeru", 0x6d9 }, { "Cyrillic_ze", 0x6da }, { "Greek_OMEGA", 0x7d9 },
     { "Thai_kokai", 0xda1 }, { "Thai_khorakhang", 0xda6 }, { "Thai_fofan", 0xdbf }, { "Thai_ru", 0xdc4 },
     { "Thai_hohip", 0xdcb }, { "EuroSign", 0x20ac }, { "AltGr", 0xfe03 }, { "ISO_Left_Tab", 0xfe20 }, { "dead_acute", 0xfe51 },
     { "Tab", 0xff09 }, { "Return", 0xff0d }, { "Pause", 0xff13 }, { "Sys_Req", 0xff15 }, { "Henkan", 0xff23 },
     { "Eisu_toggle", 0xff30 }, { "Hangul", 0xff31 }, { "Up", 0xff52 }, { "Print", 0xff61 }, { "Break", 0xff6b },
     { "Num_Lock", 0xff7f }, { "KP_End", 0xff9c }, { "KP_Delete", 0xff9f }, { "KP_Separator", 0xffac }, { "KP_1", 0xffb1 },
+    { "KP_Divide", 0xffaf }, { "KP_Multiply", 0xffaa }, { "KP_Subtract", 0xffad }, { "KP_Add", 0xffab }, { "F2", 0xffbf },
+    { "F12", 0xffc9 },
     { "F1", 0xffbe }, { "Shift_L", 0xffe1 }, { "Shift_R", 0xffe2 }, { "Control_L", 0xffe3 }, { "Control_R", 0xffe4 },
     { "Caps_Lock", 0xffe5 }, { "Meta_L", 0xffe7 }, { "Alt_L", 0xffe9 }, { "Alt_R", 0xffea }, { "Super_L", 0xffeb },
-    { "Super_R", 0xffec }, { "long_s", 0x100017f }, { "Switch_VT_1", 0x1008fe01 }, { "AudioMute", 0x1008ff12 },
+    { "Super_R", 0xffec }, { "long_s", 0x100017f }, { "AudioMute", 0x1008ff12 },
 };
 
 static uint8_t usage_of(const char *name)
@@ -71,10 +74,11 @@ static void on_key(void *ctx, uint32_t keysym, bool down)
 }
 
 static void on_stats(void *ctx) { say(ctx, "stats"); }
+static void on_desk(void *ctx) { say(ctx, "desk"); }
 
 static bool begin(struct typing *t, const char *layout, uint32_t start)
 {
-    *t = (struct typing){ .k = { .key = on_key, .stats = on_stats, .ctx = t }, .start = start };
+    *t = (struct typing){ .k = { .key = on_key, .stats = on_stats, .desk = on_desk, .ctx = t }, .start = start };
     return keys_init(&t->k, layout);
 }
 
@@ -140,7 +144,10 @@ static void layouts(void)
     types("us", "Win RWin RCtrl RAlt RShift", "+Super_L +Super_R +Control_R +Alt_R +Shift_R");
     types("us", "Pause -Pause Ctrl Pause", "+Pause -Pause +Control_L +Break");
     types("us", "Print -Print Alt Print", "+Print -Print +Alt_L +Sys_Req");
-    types("us", "Ctrl Alt F1", "+Control_L +Alt_L +Switch_VT_1");
+    types("us", "Ctrl Alt F1 F2 F12", "+Control_L +Alt_L +F1 +F2 +F12");      // to X11 they are Switch_VT_1 and so on
+    types("us", "Ctrl Alt F2 -Ctrl -F2 F2", "+Control_L +Alt_L +F2 -Control_L -F2 +F2");
+    types("us", "Alt Ctrl KP/ KP* KP- KP+", "+Alt_L +Control_L +KP_Divide +KP_Multiply +KP_Subtract +KP_Add");
+    types("ir(pes_keypad)", "Shift KP/", "+Shift_L +division");                // here Shift alone is enough
     types("us", "Unknown -Unknown", "");
     types("gb", "Shift 2 -2 3 -3 ' -' -Shift 102nd", "+Shift_L +\" -\" +sterling -sterling +@ -@ -Shift_L +\\");
     types("de", "RAlt Q -Q -RAlt", "+AltGr +@ -@ -AltGr");
@@ -183,6 +190,12 @@ static void special(void)
     types("us", "S Ctrl Alt -S", "+s +Control_L +Alt_L -s");
     types("us(dvorak)", "Ctrl Alt S", "+Control_L +Alt_L stats");              // the key with S on it, whatever it types
     types("de", "Ctrl RAlt S", "+Control_L +AltGr +long_s");                   // AltGr is not Alt
+    types("us", "Ctrl Alt D -D A", "+Control_L +Alt_L -Control_L -Alt_L desk +a");          // the other computer hears that all is up ...
+    types("us", "X Ctrl Alt D @500 -X -Ctrl -Alt -D D", "+x +Control_L +Alt_L -x -Control_L -Alt_L desk +d");       // ... and no more of it
+    types("us", "RCtrl,RAlt,D same -D D", "+Control_R +Alt_R -Control_R -Alt_R desk +d");
+    types("us(dvorak)", "Ctrl Alt D", "+Control_L +Alt_L -Control_L -Alt_L desk");
+    types("de", "Ctrl RAlt D", "+Control_L +AltGr +eth");
+    types("us", "D Ctrl Alt -D", "+d +Control_L +Alt_L -d");
     types("us,th", "Alt Shift -Shift -Alt A -A", "+Alt_L -Alt_L +Thai_fofan -Thai_fofan");
     types("us,th", "Alt Shift -Shift -Alt Alt Shift -Shift -Alt A", "+Alt_L -Alt_L +Alt_L -Alt_L +a");
     types("us,th", "Shift Alt -Alt -Shift A -A", "+Shift_L -Shift_L +Thai_fofan -Thai_fofan");

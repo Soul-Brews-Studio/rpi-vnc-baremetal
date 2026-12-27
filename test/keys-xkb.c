@@ -36,7 +36,7 @@ static const unsigned char hid_keyboard[256] = {
 };
 
 struct sent { uint32_t keysym; bool down; };
-struct list { struct sent key[64]; int n, stats; };            // what one report sends
+struct list { struct sent key[64]; int n, stats, desk; };      // what one report sends
 
 static void add(struct list *l, uint32_t keysym, bool down)
 {
@@ -45,6 +45,7 @@ static void add(struct list *l, uint32_t keysym, bool down)
 
 static void on_key(void *ctx, uint32_t keysym, bool down) { add(ctx, keysym, down); }
 static void on_stats(void *ctx) { ((struct list *)ctx)->stats++; }
+static void on_desk(void *ctx) { ((struct list *)ctx)->desk++; }
 
 // ---- the reference
 
@@ -54,6 +55,7 @@ struct reference {
     bool strict;                                               // the modifiers are those of XKB, without an exception
     uint32_t pressed[256];                                     // what was sent for a key
     int code[256];
+    bool down[256];
 };
 
 static struct xkb_context *context;
@@ -102,6 +104,18 @@ static uint32_t alone(const struct reference *r, int code)     // what the key i
     return xkb_keymap_key_get_syms_by_level(r->map, code, 0, 0, &symbols) == 1 ? *symbols : 0;
 }
 
+static uint32_t without(const struct reference *r, int code)    // ... or now, but with neither Shift nor Ctrl nor Alt
+{
+    xkb_mod_mask_t mods = xkb_state_serialize_mods(r->state, XKB_STATE_MODS_EFFECTIVE);
+    for (int i = 0; i < 3; i++)
+        mods &= ~(1u << xkb_keymap_mod_get_index(r->map, (const char *[]){ XKB_MOD_NAME_SHIFT, XKB_MOD_NAME_CTRL, XKB_MOD_NAME_ALT }[i]));
+    struct xkb_state *state = xkb_state_new(r->map);
+    xkb_state_update_mask(state, mods, 0, 0, 0, 0, xkb_state_serialize_layout(r->state, XKB_STATE_LAYOUT_EFFECTIVE));
+    uint32_t keysym = xkb_state_key_get_one_sym(state, code);
+    xkb_state_unref(state);
+    return keysym;
+}
+
 static bool is_modifier(uint32_t keysym)                       // IsModifierKey() of Xutil.h
 {
     return (keysym >= XKB_KEY_Shift_L && keysym <= XKB_KEY_Hyper_R) || keysym == XKB_KEY_Num_Lock ||
@@ -110,14 +124,23 @@ static bool is_modifier(uint32_t keysym)                       // IsModifierKey(
 
 static void reference_key(struct reference *r, int usage, bool down, struct list *out)
 {
+    r->down[usage] = down;
     uint32_t *keysym = &r->pressed[usage];
     int *code = &r->code[usage];
     if (!hid_keyboard[usage]) return;
     if (down) {
         *code = hid_keyboard[usage] + 8;
         *keysym = 0;
+        if (usage == 0x07 && active(r, XKB_MOD_NAME_CTRL) && active(r, XKB_MOD_NAME_ALT)) {            // the desktop: all keys come up
+            r->down[usage] = false, *code = NOTHING;
+            for (int u = 0; u < 256; u++) if (r->down[u]) reference_key(r, u, false, out), r->code[u] = NOTHING;
+            out->desk++;
+            return;
+        }
         if (usage == 0x16 && active(r, XKB_MOD_NAME_CTRL) && active(r, XKB_MOD_NAME_ALT)) out->stats++;
         else *keysym = xkb_state_key_get_one_sym(r->state, *code);
+        // On purpose: what is a command for the X server at this keyboard, like XF86Switch_VT_2, goes out as the key itself
+        if (*keysym >> 8 == 0x1008fe) *keysym = without(r, *code);
         // On purpose: where the right Alt key is AltGr or Hangul, it is not Alt. XKB changes the layout on Shift and that key,
         // if the first of the two layouts has it; but Shift+AltGr is needed for the fourth level
         uint32_t plain = alone(r, *code);
@@ -150,7 +173,7 @@ static int random_key(void)
     int n = rand() % 100;
     if (n < 40) return 0xe0 + rand() % 8;
     if (n < 47) return locks[rand() % 3];
-    if (n < 52) return 0x16;                                   // S, for Ctrl+Alt+S
+    if (n < 52) return rand() % 3 ? 0x16 : 0x07;               // S and D, for Ctrl+Alt+S and Ctrl+Alt+D
     if (n < 85) return 0x04 + rand() % 0x35;                   // the letters, digits and what is around them
     return 2 + rand() % 254;                                   // also what no keyboard has: nothing is sent for it
 }
@@ -174,7 +197,7 @@ static void combined(const struct typing *t, bool down[256])
 static bool same(const struct typing *t, bool all_up)
 {
     const struct list *a = &t->got, *b = &t->wanted;
-    if (a->n != b->n || a->stats != b->stats) return false;
+    if (a->n != b->n || a->stats != b->stats || a->desk != b->desk) return false;
     for (int i = 0; i < a->n; i++)
         if (a->key[i].keysym != b->key[i].keysym || a->key[i].down != b->key[i].down) return false;
     if ((unsigned)t->k.group != xkb_state_serialize_layout(t->r.state, XKB_STATE_LAYOUT_EFFECTIVE)) return false;
@@ -190,7 +213,7 @@ static void show(const char *who, const struct list *l, int group)
         xkb_keysym_get_name(l->key[i].keysym, name, sizeof name);
         printf(" %c%s", l->key[i].down ? '+' : '-', name);
     }
-    printf(" (stats %d, group %d)\n", l->stats, group);
+    printf(" (stats %d, desk %d, group %d)\n", l->stats, l->desk, group);
 }
 
 static bool one_report(struct typing *t, int n, bool gone)     // gone: the keyboard is unplugged
@@ -222,7 +245,7 @@ static bool type(const char *first, const char *second, int reports)
     char layout[70];
     snprintf(layout, sizeof layout, second ? "%s,%s" : "%s", first, second);
     memset(&t, 0, sizeof t);
-    t.k = (struct keys){ .key = on_key, .stats = on_stats, .ctx = &t.got };
+    t.k = (struct keys){ .key = on_key, .stats = on_stats, .desk = on_desk, .ctx = &t.got };
     if (!keys_init(&t.k, layout)) return printf("FAILED %s is in the table, but keys_init does not take it\n", layout), false;
     reference_start(&t.r, first, second);
     bool good = true;

@@ -9,7 +9,6 @@
 #include <string.h>
 
 #define LONGEST 512                                            // bytes of a report
-#define POINTERS 8
 #define REPORTS 4                                              // of one device that point: a touch screen often has two
 #define QUEUE 256
 
@@ -18,7 +17,7 @@ static struct event { bool keyboard; uint8_t device; uint16_t size; uint8_t data
 static volatile unsigned written, taken;                       // how many, since the start
 static struct hid_pointer pointers[POINTERS][REPORTS];
 
-static void put(bool keyboard, int device, const void *report, size_t n)               // n = 0: it was unplugged
+static void put(bool keyboard, int device, const void *report, size_t n)               // n = 0: it was unplugged, or failed
 {
     EnterCritical(IRQ_LEVEL);
     if (written - taken < (n && !keyboard ? QUEUE / 2 : QUEUE)) {                      // there is always room for a key that goes up
@@ -51,9 +50,10 @@ public:
     void show(uint8_t lights);                                 // on the keyboard: Num Lock, Caps Lock
 
 private:
-    void ReportHandler(const u8 *report, unsigned n) override  // in an interrupt; report 0: it did not work this time
+    void ReportHandler(const u8 *report, unsigned n) override  // in an interrupt; report 0: it failed, Circle tries again in half a second
     {
-        if (report && n && n <= LONGEST) put(keyboard, number, report, n);
+        if (!report) put(keyboard, number, "", 0);             // whatever is down goes up, as nobody would tell us
+        else if (n && n <= LONGEST) put(keyboard, number, report, n);
     }
     size_t describe(struct hid_pointer *list);
     bool take(Input **list, int size);
@@ -68,7 +68,7 @@ Input *Input::keyboards[KEYBOARDS], *Input::others[POINTERS];
 size_t Input::describe(struct hid_pointer *list)               // asks the device about its reports: the longest; 0: no pointer
 {
     auto hid = (const TUSBHIDDescriptor *)GetDescriptor(DESCRIPTOR_HID);
-    size_t n = hid ? hid->wReportDescriptorLength : 0;
+    size_t n = hid && hid->bLength >= sizeof *hid ? hid->wReportDescriptorLength : 0;
     if (!n || n > 4096) return 0;
     u8 *d = new u8[n];
     bool ok = GetHost()->GetDescriptor(GetEndpoint0(), hid->bReportDescriptorType, DESCRIPTOR_INDEX_DEFAULT, d, n,
@@ -149,8 +149,10 @@ bool usb_events(struct keys *k, struct mouse *m)
         const struct event *e = &queue[taken % QUEUE];
         if (e->keyboard && !e->size) keys_unplugged(k, e->device);
         else if (e->keyboard && e->size >= 8) keys_report(k, e->device, e->data[0], e->data + 2, now());
-        else if (!e->keyboard && !e->size) mouse_moved(m, 0, 0, 0, 0, 0);          // whatever button it held
-        else if (!e->keyboard) for (int i = 0; i < REPORTS && !hid_read(&pointers[e->device][i], e->data, e->size, m); i++) { }
+        else if (!e->keyboard && !e->size) mouse_unplugged(m, e->device);
+        if (e->keyboard || !e->size) continue;
+        m->device = e->device;
+        for (int i = 0; i < REPORTS && !hid_read(&pointers[e->device][i], e->data, e->size, m); i++) { }
     }
     return true;
 }

@@ -15,6 +15,17 @@ void let_others(unsigned ms = 0);                                          // wo
 // ---- view.cpp
 
 [[noreturn]] void view(const struct settings *s);
+enum { SHOWS_START, SHOWS_DESKTOP, SHOWS_REMOTE };
+int view_shows(void);                                                      // what is on the monitor. This and the next one: for the web page
+void view_remote(void);                                                    // as if somebody had clicked "Show it"
+
+// ---- art.S: the pictures behind the window, made by tools/make-art.py
+
+#ifdef WIFI
+extern "C" const uint8_t art_alone[], art_end[];
+#else
+extern "C" const uint8_t art_cable[], art_look[], art_connect[], art_end[];
+#endif
 
 // ---- screen.cpp: the monitor
 
@@ -24,10 +35,16 @@ void screen_show(struct rect r);               // and then copy this part of it 
 
 // ---- net.cpp: this Pi on the network, names, and the one connection to the VNC server
 
+#ifdef WIFI
+struct network { enum wifi wifi; bool cable; char address[16]; };           // cable: it has joined the Wi-Fi network
+bool net_use(int type);                                                    // this network device is there now, the kind that Circle calls so
+#else
 struct network { bool port, cable; char address[16]; };
+#endif
 void net_start(const struct settings *s);
 struct network net_state(void);
-int net_servers(struct found *list, int max);                              // VNC servers that announce themselves; takes 1.2 s
+int net_servers(const char *name, struct found *list, int max);            // VNC servers that announce themselves; takes 1.2 s. The one
+                                                                           // with this name is there even if they are too many
 bool net_lookup(const char *host, uint8_t address[4]);                     // a name or an address
 const char *net_connect(const uint8_t address[4], int port);               // NULL: connected; or why not, in words for the screen
 // Waits for n bytes. Before each wait, a quarter of a second at most, it asks "go_on". false: that said no, or the connection is over.
@@ -36,6 +53,15 @@ const char *net_write(const void *from, size_t n);                         // NU
 void net_close(void);
 uint64_t net_bytes(void);                      // that net_read has seen since the start
 void net_sleep(void);                          // nobody has anything to do: until the next interrupt
+
+// ---- wifi.cpp: only for a Pi without a network port
+
+#ifdef WIFI
+size_t wifi_card(char *to, size_t size, bool *found);                      // vnc.txt
+void wifi_start(const struct settings *s);     // calls net_use(), when the chip works
+enum wifi wifi_state(void);
+bool wifi_country(const char *two_letters);    // its radio rules are known
+#endif
 
 // ---- usb.cpp: keyboards, mice, tablets, touch screens
 
