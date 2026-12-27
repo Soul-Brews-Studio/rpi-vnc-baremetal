@@ -82,21 +82,18 @@ index 870d5c4..d0c28ca 100644
  	CPtrList m_List;
  };
 diff --git a/include/circle/net/retranstimeoutcalc.h b/include/circle/net/retranstimeoutcalc.h
-index eb8417d..ff6d467 100644
+index eb8417d..6899da3 100644
 --- a/include/circle/net/retranstimeoutcalc.h
 +++ b/include/circle/net/retranstimeoutcalc.h
-@@ -39,8 +39,11 @@ public:
+@@ -34,7 +34,7 @@ public:
+ 
+ 	void Initialize (u32 nISN, unsigned nMaxWindow, unsigned nMinMSS);
+ 
+-	void SegmentSent (u32 nSequenceNumber, u32 nLength = 1);
++	void SegmentSent (u32 nSequenceNumber, u32 nLength = 1, boolean bAgain = FALSE);
+ 	void SegmentAcknowledged (u32 nAcknowledgmentNumber);
  
  	void RetransmissionTimerExpired (u32 nSegmentNumberExpected);
- 
-+	void ResetBackOff (void);
-+
- private:
- 	void Calculate (unsigned nRTT);
-+	void SetRTO (void);
- 
- private:
- 	struct TSegmentInfo
 diff --git a/include/circle/net/tcpconnection.h b/include/circle/net/tcpconnection.h
 index e8a87e4..bea2b36 100644
 --- a/include/circle/net/tcpconnection.h
@@ -741,44 +738,27 @@ index 5560b9f..c5f7127 100644
  		m_List.Remove (pElem);
  
 diff --git a/lib/net/retranstimeoutcalc.cpp b/lib/net/retranstimeoutcalc.cpp
-index 5b5ac64..6f57b49 100644
+index 5b5ac64..0c4296e 100644
 --- a/lib/net/retranstimeoutcalc.cpp
 +++ b/lib/net/retranstimeoutcalc.cpp
-@@ -189,6 +189,22 @@ void CRetransmissionTimeoutCalculator::RetransmissionTimerExpired (u32 nSegmentN
+@@ -94,7 +94,7 @@ void CRetransmissionTimeoutCalculator::Initialize (u32 nISN, unsigned nMaxWindow
  	m_SpinLock.Release ();
  }
  
-+void CRetransmissionTimeoutCalculator::ResetBackOff (void)
-+{
-+	m_SpinLock.Acquire ();
-+
-+	if (m_bFirstMeasurement)
-+	{
-+		m_nRTO = INITIAL_RTO;
-+	}
-+	else
-+	{
-+		SetRTO ();
-+	}
-+
-+	m_SpinLock.Release ();
-+}
-+
- void CRetransmissionTimeoutCalculator::Calculate (unsigned nRTT)
+-void CRetransmissionTimeoutCalculator::SegmentSent (u32 nSequenceNumber, u32 nLength)
++void CRetransmissionTimeoutCalculator::SegmentSent (u32 nSequenceNumber, u32 nLength, boolean bAgain)
  {
- 	if (m_bFirstMeasurement)
-@@ -212,6 +228,11 @@ void CRetransmissionTimeoutCalculator::Calculate (unsigned nRTT)
- 		m_nSRTT = ((ALPHA - 1) * m_nSRTT + nRTT) / ALPHA;
+ 	unsigned nHash = CalculateHash (nSequenceNumber);
+ 	assert (nHash < m_nSegmentMapSize);
+@@ -114,7 +114,7 @@ void CRetransmissionTimeoutCalculator::SegmentSent (u32 nSequenceNumber, u32 nLe
+ 		Info.bUsed = TRUE;
+ 		Info.nSequenceNumber = nSequenceNumber;
+ 		Info.nStartTicks = m_pTimer->GetTicks ();
+-		Info.nRetransmissions = 0;
++		Info.nRetransmissions = bAgain ? 1 : 0;		// its entry may have been taken by a later one
  	}
  
-+	SetRTO ();
-+}
-+
-+void CRetransmissionTimeoutCalculator::SetRTO (void)
-+{
- 	unsigned nMax = K * m_nRTTVAR;
- 	if (nMax < G)
- 	{
+ #ifdef RTO_DEBUG
 diff --git a/lib/net/routecache.cpp b/lib/net/routecache.cpp
 index 724affc..3722e3d 100644
 --- a/lib/net/routecache.cpp
@@ -805,7 +785,7 @@ index 724affc..3722e3d 100644
  		assert (pDestEntry != 0);
  
 diff --git a/lib/net/tcpconnection.cpp b/lib/net/tcpconnection.cpp
-index 47f9c67..432740a 100644
+index 47f9c67..19c1c3d 100644
 --- a/lib/net/tcpconnection.cpp
 +++ b/lib/net/tcpconnection.cpp
 @@ -51,12 +51,17 @@
@@ -834,7 +814,15 @@ index 47f9c67..432740a 100644
  	m_nLastSendTicks (0),
  	m_nReceiveTimeout (0),
  	m_nSendTimeout (0)
-@@ -238,6 +244,7 @@ CTCPConnection::CTCPConnection (CNetConfig	*pNetConfig,
+@@ -194,6 +200,7 @@ CTCPConnection::CTCPConnection (CNetConfig	*pNetConfig,
+ 	}
+ 
+ 	m_nISS = CalculateISN ();
++	m_nRecover = m_nISS;
+ 	m_RTOCalculator.Initialize (m_nISS, TCP_MAX_WINDOW, m_nSND_MSS);
+ 
+ 	m_nSND_UNA = m_nISS;
+@@ -238,6 +245,7 @@ CTCPConnection::CTCPConnection (CNetConfig	*pNetConfig,
  	m_nSSThresh (TCP_MAX_WINDOW),
  	m_nDupAckCount (0),
  	m_bFastRecovery (FALSE),
@@ -842,7 +830,7 @@ index 47f9c67..432740a 100644
  	m_nLastSendTicks (0),
  	m_nReceiveTimeout (0),
  	m_nSendTimeout (0)
-@@ -290,7 +297,12 @@ int CTCPConnection::Connect (void)
+@@ -290,7 +298,12 @@ int CTCPConnection::Connect (void)
  	case TCPStateSynSent:
  	case TCPStateSynReceived:
  		m_Event.Clear ();
@@ -856,7 +844,7 @@ index 47f9c67..432740a 100644
  		break;
  
  	case TCPStateEstablished:
-@@ -373,6 +385,7 @@ int CTCPConnection::Close (void)
+@@ -373,6 +386,7 @@ int CTCPConnection::Close (void)
  		m_StateAfterFIN = TCPStateFinWait1;
  		m_nRetransmissionCount = MAX_RETRANSMISSIONS;
  		m_bFINQueued = TRUE;
@@ -864,7 +852,7 @@ index 47f9c67..432740a 100644
  		break;
  		
  	case TCPStateFinWait1:
-@@ -384,6 +397,7 @@ int CTCPConnection::Close (void)
+@@ -384,6 +398,7 @@ int CTCPConnection::Close (void)
  		m_StateAfterFIN = TCPStateLastAck;	// RFC 1122 section 4.2.2.20 (a)
  		m_nRetransmissionCount = MAX_RETRANSMISSIONS;
  		m_bFINQueued = TRUE;
@@ -872,7 +860,7 @@ index 47f9c67..432740a 100644
  		break;
  
  	case TCPStateClosing:
-@@ -431,7 +445,8 @@ int CTCPConnection::Send (CNetBuffer *pNetBuffer, int nFlags)
+@@ -431,7 +446,8 @@ int CTCPConnection::Send (CNetBuffer *pNetBuffer, int nFlags)
  	}
  	
  	if (   (nFlags & MSG_DONTWAIT)
@@ -882,7 +870,7 @@ index 47f9c67..432740a 100644
  	{
  		return -NET_ERROR_WOULD_BLOCK;		// the other side may never read
  	}
-@@ -690,6 +705,8 @@ void CTCPConnection::Process (void)
+@@ -690,6 +706,8 @@ void CTCPConnection::Process (void)
  		m_nSSThresh = max (FLIGHT_SIZE / 2, 2 * m_nSND_MSS);
  		m_nCWND = m_nSND_MSS;
  		m_bFastRecovery = FALSE;
@@ -891,7 +879,7 @@ index 47f9c67..432740a 100644
  		m_nDupAckCount = 0;
  
  		ResendSegment ();
-@@ -806,6 +823,13 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+@@ -806,6 +824,13 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  
  	u16 nFlags = pHeader->nDataOffsetFlags;
  	u32 nDataOffset = TCP_DATA_OFFSET (pHeader->nDataOffsetFlags)*4;
@@ -905,7 +893,7 @@ index 47f9c67..432740a 100644
  	u32 nDataLength = nLength-nDataOffset;
  
  	// Current Segment Variables
-@@ -826,8 +850,6 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+@@ -826,8 +851,6 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  	//u16 nSEG_UP  = be2le16 (pHeader->nUrgentPointer);
  	//u32 nSEG_PRC;	// segment precedence value
  
@@ -914,16 +902,18 @@ index 47f9c67..432740a 100644
  #ifdef TCP_DEBUG
  	CLogger::Get ()->Write (FromTCP, LogDebug,
  				"rx %c%c%c%c%c%c, seq %u, ack %u, win %u, len %u",
-@@ -916,6 +938,8 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+@@ -916,7 +939,10 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  				pPacket = 0;
  			}
  
 +			ScanOptions (pHeader);
 +
  			m_nISS = CalculateISN ();
++			m_nRecover = m_nISS;
  			m_RTOCalculator.Initialize (m_nISS, TCP_MAX_WINDOW, m_nSND_MSS);
  
-@@ -977,6 +1001,8 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 			m_ForeignIP.Set (rSenderIP);
+@@ -977,6 +1003,8 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  
  		if (nFlags & TCP_FLAG_SYN)
  		{
@@ -932,7 +922,15 @@ index 47f9c67..432740a 100644
  			m_nRCV_NXT = nSEG_SEQ+1;
  			m_nIRS = nSEG_SEQ;
  
-@@ -1207,8 +1233,13 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+@@ -1014,6 +1042,7 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 				if (   (nFlags & TCP_FLAG_FIN)		// other controls?
+ 				    || nDataLength > 0)
+ 				{
++					nSEG_SEQ++;		// what follows comes after the SYN
+ 					goto StepSix;
+ 				}
+ 
+@@ -1207,8 +1236,13 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  
  				m_nSND_UNA = nSEG_ACK;		// got ACK for SYN
  
@@ -946,17 +944,16 @@ index 47f9c67..432740a 100644
  				// next transmission starts with this count
  				m_nRetransmissionCount = MAX_RETRANSMISSIONS;
  			}
-@@ -1233,6 +1264,9 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
- 			if (bwh (m_nSND_UNA, nSEG_ACK, m_nSND_NXT))
+@@ -1234,6 +1268,8 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  			{
  				m_RTOCalculator.SegmentAcknowledged (m_nSND_UNA);
-+				m_RTOCalculator.ResetBackOff ();
-+
-+				m_pNetworkLayer->ConfirmNeighbor (m_ForeignIP);
  
++				m_pNetworkLayer->ConfirmNeighbor (m_ForeignIP);
++
  				unsigned nBytesAck = nSEG_ACK-m_nSND_UNA;
  				m_nSND_UNA = nSEG_ACK;
-@@ -1288,6 +1322,18 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+ 
+@@ -1288,6 +1324,18 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  				}
  				else
  				{
@@ -975,7 +972,7 @@ index 47f9c67..432740a 100644
  					// Not in fast recovery: normal cwnd growth
  					if (m_nCWND < m_nSSThresh)
  					{
-@@ -1442,6 +1488,18 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
+@@ -1442,6 +1490,18 @@ int CTCPConnection::PacketReceived (CNetBuffer	*pPacket,
  		case TCPStateEstablished:
  		case TCPStateFinWait1:
  		case TCPStateFinWait2:
@@ -994,7 +991,7 @@ index 47f9c67..432740a 100644
  			if (nSEG_SEQ == m_nRCV_NXT)
  			{
  				if (nDataLength > 0)
-@@ -1593,6 +1651,11 @@ int CTCPConnection::NotificationReceived (TICMPNotificationType  Type,
+@@ -1593,6 +1653,11 @@ int CTCPConnection::NotificationReceived (TICMPNotificationType  Type,
  		return 0;
  	}
  
@@ -1006,7 +1003,17 @@ index 47f9c67..432740a 100644
  	m_nErrno =   Type == ICMPNotificationDestUnreach
  		   ? -NET_ERROR_DESTINATION_UNREACHABLE
  		   : -NET_ERROR_PROTOCOL_ERROR;
-@@ -1675,6 +1738,7 @@ void CTCPConnection::OnDuplicateAck (void)
+@@ -1667,7 +1732,8 @@ void CTCPConnection::OnDuplicateAck (void)
+ 	{
+ 		SendNewSegment (2 * m_nSND_MSS);	// send new data with inflated cwnd
+ 	}
+-	else if (m_nDupAckCount == 3)
++	else if (   m_nDupAckCount == 3
++		 && gt (m_nSND_UNA, m_nRecover))	// otherwise from what was sent twice (RFC 6582 section 3.2)
+ 	{
+ 		// Fast Retransmit and enter Fast Recovery (Section 3.2)
+ 		m_nSSThresh = max (FLIGHT_SIZE / 2, 2 * m_nSND_MSS);
+@@ -1675,6 +1741,7 @@ void CTCPConnection::OnDuplicateAck (void)
  		ResendSegment ();
  		m_nCWND = m_nSSThresh + 3 * m_nSND_MSS;	// Inflate to account for 3 dupACKs
  		m_bFastRecovery = TRUE;
@@ -1014,15 +1021,15 @@ index 47f9c67..432740a 100644
  	}
  }
  
-@@ -1698,6 +1762,7 @@ void CTCPConnection::ResendSegment (void)
+@@ -1698,6 +1765,7 @@ void CTCPConnection::ResendSegment (void)
  	assert (pNetBuffer2 != 0);
  
  	SendSegment (nFlags, m_nSND_UNA, m_nRCV_NXT, pNetBuffer2);
-+	m_RTOCalculator.SegmentSent (m_nSND_UNA);	// otherwise its time would count from the first one on
++	m_RTOCalculator.SegmentSent (m_nSND_UNA, pNetBuffer->GetLength (), TRUE);	// gives no measurement (Karn)
  
  	StartTimer (TCPTimerRetransmission, m_RTOCalculator.GetRTO ());
  
-@@ -1788,7 +1853,6 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
+@@ -1788,7 +1856,6 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
  	assert (pHeader != 0);
  	unsigned nDataOffset = TCP_DATA_OFFSET (pHeader->nDataOffsetFlags)*4;
  	u8 *pHeaderEnd = (u8 *) pHeader+nDataOffset;
@@ -1030,7 +1037,7 @@ index 47f9c67..432740a 100644
  
  	TTCPOption *pOption = (TTCPOption *) pHeader->Options;
  	while ((u8 *) pOption+2 <= pHeaderEnd)
-@@ -1811,8 +1875,7 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
+@@ -1811,8 +1878,7 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
  				// RFC 1122 section 4.2.2.6
  				nMSS = min (nMSS+20, TCP_MSS_S) - TCP_HEADER_LEN - IP_OPTION_SIZE;
  
@@ -1040,7 +1047,7 @@ index 47f9c67..432740a 100644
  				{
  					m_nSND_MSS = (u16) nMSS;
  
-@@ -1838,6 +1901,11 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
+@@ -1838,6 +1904,11 @@ void CTCPConnection::ScanOptions (TTCPHeader *pHeader)
  			// fall through
  
  		default:
@@ -1052,7 +1059,7 @@ index 47f9c67..432740a 100644
  			pOption = (TTCPOption *) ((u8 *) pOption+pOption->nLength);
  			break;
  		}
-@@ -1913,8 +1981,7 @@ void CTCPConnection::TimerHandler (unsigned nTimer)
+@@ -1913,8 +1984,7 @@ void CTCPConnection::TimerHandler (unsigned nTimer)
  		case TCPStateListen:
  		case TCPStateFinWait2:
  		case TCPStateTimeWait:
@@ -1062,7 +1069,7 @@ index 47f9c67..432740a 100644
  
  		case TCPStateSynSent:
  		case TCPStateSynReceived:
-@@ -1942,6 +2009,9 @@ void CTCPConnection::TimerHandler (unsigned nTimer)
+@@ -1942,6 +2012,9 @@ void CTCPConnection::TimerHandler (unsigned nTimer)
  		break;
  
  	case TCPTimerUser:

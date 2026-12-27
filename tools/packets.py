@@ -304,7 +304,26 @@ tcp(port, mine, theirs + 10, ACK)
 second, _ = said(port, theirs + 10, 5)                          # and this one once more
 later, _ = said(port, theirs + 10, 5)
 say(first < 3 and second < 0.6, f"5 segments of the viewer are lost: the first comes again after {first:.1f} s, and the second {second:.1f} s after its receipt")
-say(later < 1.7, f"lost again: it comes {later:.1f} s later, no longer than at the beginning")
+say(later < 2.6, f"lost again: it comes {later:.1f} s later, the time after one loss and not after two")
+over(port, mine)
+
+port, mine, theirs = login(60000)                               # nothing gets lost, but each receipt comes 1.3 s after its segment
+begin, seen, again, late, end = theirs, set(), [0] * 9, [], time.time() + 20
+for i in range(3):
+    tcp(port, mine, theirs, PUSH | ACK, nothing * 6)            # it asks six times
+    mine += 24
+    while (theirs < begin + 60 * (i + 1) or i == 2 and late) and time.time() < end:
+        for p, seq, _, data, _ in segments(0.02):
+            if p == port and data:
+                again[(seq - begin & 0xffffffff) // 60] += seq in seen
+                seen.add(seq)
+                late.append((time.time() + 1.3, seq, len(data)))
+        while late and late[0][0] < time.time():
+            _, seq, n = late.pop(0)
+            theirs += n * (seq == theirs & 0xffffffff)
+            tcp(port, mine, theirs, ACK)
+say(theirs >= begin + 180 and not any(again[1:]),
+    f"a slow network that loses nothing: of 6 segments at a time the viewer says {again[0]}, then {again[1]}, then {again[2]} once more")
 over(port, mine)
 
 port, mine, theirs = login(60000)
@@ -327,6 +346,12 @@ tcp(port, mine, theirs, PUSH | ACK, nothing)
 say(all(good) and len(said(port, theirs)[1]) == 10, "segments that come again with other borders, and overlap: "
     f"{sum(good)} of {len(good)} times the viewer has all of it at once, and understands it")
 over(port, mine + 4)
+
+port, seq, _ = attempt()
+tcp(port, 1000, seq + 1, SYN | PUSH | ACK, b"RFB 003.008\n")
+_, heard = said(port, seq + 1)
+say(heard == b"RFB 003.008\n", f"a server that says its version together with its SYN: the viewer says {heard.decode(errors='replace').strip() or 'nothing'}")
+over(port, 1013)
 
 port, mine, theirs = login()                                    # the viewer hangs up, but this server does not take what it still has to say
 mine, theirs = talk(port, mine, theirs, b"\xff", 0, window=0)
