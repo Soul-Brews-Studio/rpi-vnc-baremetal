@@ -65,6 +65,7 @@ async function start() {
   time('loaded');
   bar.hidden = true;
   state.textContent = 'Starting the emulator';
+  let ready = false;                                           // the Pi has the whole remote picture, and waits for a click on "Show it"
   const { default: qemu } = await import('./qemu-system-aarch64.js');
   $('off').textContent = 'The Pi is starting';
   const pi = await qemu({
@@ -74,7 +75,9 @@ async function start() {
       time('serial');
       if (line.includes('PICTURE on the screen')) { time('desktop'); screen.classList.add('picture'); }
       if (line.includes('(points at a place)')) listening = true;
-      if (line.includes('ended after')) screen.classList.remove('picture');
+      if (line.includes('] the picture of ')) { time('ready'); ready = true; }
+      if (line.includes('back to the desktop')) screen.classList.remove('picture');
+      if (line.includes('ended after')) { ready = false; screen.classList.remove('picture'); }
       write(line.replace(/\r/g, ''));
     },
     printErr: line => {                                        // our end of the cable gets its plug right after this warning
@@ -141,12 +144,13 @@ function picture(pi, time) {
     measured.rate = recent.length / 5;
     if (!measured.picture) return;
     const there = screen.classList.contains('picture'), left = window.cable.waiting;
-    most = there || !left ? 0 : Math.max(most, left);
+    most = there || ready || !left ? 0 : Math.max(most, left);     // when it is ready, that is only what has changed since
     bar.hidden = most < 1e5;                                   // less than that is only the greeting
     bar.value = most ? 1 - left / most : 0;
     state.textContent = there ? `The Pi is on. New pictures: ${measured.rate.toFixed(1)} each second.`
       : !bar.hidden ? `The first picture of the demo computer: ${((most - left) / 1e3).toFixed(0)} of ${(most / 1e3).toFixed(0)} kB have reached the Pi.`
-      : 'The Pi is on. The desktop of the demo computer comes after about one minute, on a busy computer after three or more.';
+      : ready ? 'Click the icons, drag the windows. "Show it" opens the remote screen. The Pi follows your hand a few seconds late.'
+      : 'The Pi is on. It finds the demo computer after about one minute, on a busy computer after three or more.';
   }, 1000);
 }
 

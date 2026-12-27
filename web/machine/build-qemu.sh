@@ -64,6 +64,9 @@ page() {
   docker run --rm --user "$(id -u):$(id -g)" -v "$card:/card.img:ro" -v "$out:/out" "$(cat "$(dirname "$kernel")/../tools-tag")" \
     mcopy -n -o -i /card.img@@4M ::bcm2711-rpi-4-b.dtb ::vnc.txt ::LICENCES.txt ::COPYING.txt ::COPYING.linux ::LICENCE-circle.txt \
     ::LICENCE-font.txt ::LICENCE-keymaps.txt /out/
+  # The settings of the page are those of the card, but its desktop stays: a visitor wants to try it
+  sed -i 's/^desktop = no\(\r\?\)$/desktop = yes\1/' "$out/vnc.txt"
+  grep -q '^desktop = yes' "$out/vnc.txt"
   docker run --rm -v "$work/build:/build:ro" "$box" bash -c "$(declare -f licences); licences ${MODE:-jit}" > "$out/LICENCES-emulator.txt"
   (cd "$out" && sha256sum kernel8-rpi4.img bcm2711-rpi-4-b.dtb qemu-system-aarch64.wasm qemu-system-aarch64.js)
 }

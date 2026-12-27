@@ -1,5 +1,5 @@
 // Checks the page in a headless Chrome, and says what it saw (node 20 needs --experimental-websocket):
-// node test.mjs FOLDER URL [size crash error memory touch time run]
+// node test.mjs FOLDER URL [size crash error memory desk touch time run]
 // Pictures go to FOLDER. "run" takes some minutes: it types faster than the Pi reads, and leaves the page in the background for a while.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -66,6 +66,13 @@ async function open(at = url, { touch, before, change } = {}) {
       text = await p.text();
       check(text === want, what, text === want ? `within ${after} ms` : JSON.stringify(text));
     },
+    show: async () => {                                        // the desktop of the Pi stays until somebody clicks on "Show it"
+      check(await p.until('measured.ready && log.textContent.includes("points at a place")', 400), 'the Pi has the remote picture and a mouse');
+      await sleep(5000);
+      check(!await p.ask('measured.desktop'), 'its own desktop stays', await p.state());
+      await p.click(284 / 1280, 294 / 720);
+      check(await p.until('measured.desktop', 60), '"Show it" opens the remote screen');
+    },
     close: () => chrome.kill(),
   };
   await send('Page.navigate', { url: at });
@@ -123,12 +130,27 @@ const tests = {
     p.close();
   },
 
+  async desk() {                                               // to the remote screen and back, on one connection
+    const p = await open();
+    await p.ask('power.click()');
+    await p.show();
+    await p.shot('desk-remote');
+    const keys = [['ControlLeft', 'Control'], ['AltLeft', 'Alt'], ['KeyD', 'd']];
+    for (const [code, key] of keys) await p.send('Input.dispatchKeyEvent', { type: 'keyDown', code, key });
+    for (const [code, key] of keys.reverse()) await p.send('Input.dispatchKeyEvent', { type: 'keyUp', code, key });
+    check(await p.until('log.textContent.includes("back to the desktop")', 60), 'Ctrl+Alt+D goes back');
+    check(await p.until('state.textContent.includes("Show it")', 10), 'and the page says so', await p.state());
+    await sleep(4000);
+    await p.shot('desk-back');
+    check(!(await p.log()).includes('ended after'), 'the connection stays');
+    p.close();
+  },
+
   async touch() {
     const p = await open(url, { touch: true });
     check(await p.ask('typing.offsetWidth === 0'), 'no Keyboard button while the power is off');
     await p.ask('power.click()');
-    check(await p.until('measured.desktop', 400), 'the desktop comes');
-    await p.until('log.textContent.includes("points at a place")', 60);
+    await p.show();
     await sleep(3000);
     check(await p.ask('typing.offsetWidth > 0'), 'a Keyboard button, as the demo desktop says');
     await p.shot('touch-hint');
@@ -146,7 +168,7 @@ const tests = {
   async time() {                                               // only how long it takes
     const p = await open();
     await p.ask('power.click()');
-    await p.until('measured.desktop || state.textContent.includes("stopped")', 240);
+    await p.show();
     await sleep(6000);
     check(await p.ask('measured.desktop'), 'the desktop comes', await p.ask('JSON.stringify(measured)'));
     await p.until('log.textContent.includes("points at a place")', 60);
@@ -179,12 +201,13 @@ const tests = {
     check(await p.until('black !== null', 120) && await p.ask('black') === false, 'the first picture is not a black one', `${await p.ask('measured.picture')} ms after the click`);
     await p.shot('run-first');
     let half = false;
-    for (const end = Date.now() + 400e3; Date.now() < end && !await p.ask('measured.desktop'); await sleep(500)) {
+    for (const end = Date.now() + 400e3; Date.now() < end && !await p.ask('measured.ready'); await sleep(500)) {
       const state = await p.state();
       states.add(state.replace(/\d+ of/, 'n of'));
       if (!half && /: [1-9]\d* of/.test(state)) { half = true; await p.shot('run-progress'); }
     }
     check([...states].some(s => s.includes('n of')), 'it tells how much of the first remote picture has come', [...states].join(' / '));
+    await p.show();
     check(await p.ask('measured.desktop'), 'the desktop of the demo computer', `${await p.ask('measured.desktop')} ms after the click`);
     await sleep(5000);
     await p.until('log.textContent.includes("points at a place")', 60);
