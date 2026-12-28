@@ -150,12 +150,17 @@ struct keys {
     uint32_t sent[256];                                    // for each key: the keysym that went out, so that its release is the same one
     uint8_t held;                                          // the key that repeats, or 0
     uint32_t next;                                         // ... and when, in ms
+    bool early;                                            // keys do not count yet, see keys_go_on() ...
+    uint32_t from;                                         // ... and from when on they do, in ms
 };
 bool keys_init(struct keys *k, const char *layout);        // fills in map; key, stats and ctx are the caller's. false: there is no such layout
 void keys_report(struct keys *k, int keyboard, uint8_t modifiers, const uint8_t usages[6], uint32_t ms);
-void keys_repeat(struct keys *k, uint32_t ms);             // now and then: sends a key that stays down again
+void keys_repeat(struct keys *k, uint32_t ms);             // again and again: sends a key that stays down once more, and ends the pause
 void keys_unplugged(struct keys *k, int keyboard);         // lets go of what it held
-void keys_let_go(struct keys *k);                          // of all that are down: the next ones are for somebody else
+void keys_let_go(struct keys *k);                          // of all that are down: the next ones are for somebody else ...
+// ... who is there now, and learns which of Shift, Ctrl and Alt are down. Keys that go down within the next ms ("pause") count for nobody:
+// they were meant for the one before
+void keys_go_on(struct keys *k, uint32_t ms, unsigned pause);
 uint8_t keys_lights(const struct keys *k);                 // bit 0 Num Lock, bit 1 Caps Lock: as USB wants it
 
 // ---- mouse.c, hid.c: mice, tablets and touch screens

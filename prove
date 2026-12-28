@@ -2,7 +2,7 @@
 """Tries every case on new SD cards and writes what happened to .work/proof/. Takes about 4 minutes and 1 GB of memory for a Pi 4, three times as long for an A+.
 
   ./prove            everything: first the start times with one Pi alone, then the other cases, eight Pis side by side
-  ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late | desk
+  ./prove start | server | hostile | sizes | cable | login | names | usb | mistake | hang | again | packets | late | desk | hands
                      only these parts, with a Raspberry Pi 4
   ./prove pi3a       everything with a Raspberry Pi 3 Model A+, or some parts: ./prove pi3a wifi usb. It has "wifi" and "port" instead of
                      "cable" and "usb"
@@ -791,6 +791,74 @@ print(i.getpixel((5, 5)) == i.getpixel((1270, 700)) == 255, sum(h[:60]) > 3000)'
     pi.proof("desk").write_text(pi.log())
 
 
+def hands(pi):                                                 # what somebody presses at the moment when the monitor changes; and who gets the password
+    left = lambda down: ("input-send-event", {"events": [{"type": "btn", "data": {"button": "left", "down": down}}]})
+    key = lambda name, down: ("input-send-event", {"events": [{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": name}}}]})
+    presses = lambda do: re.findall(r"\((Raw(?:Key|Button)Press)\)", pi.events(do))
+
+    def shows(*commands):                                      # the remote screen is there, and only then comes what follows
+        before = len(pi.pictures())
+        pi.qemu(*commands)
+        pi.wait("remote screen", "PICTURE on the screen", 15, before)
+
+    def back():
+        before = pi.count("back to the desktop")
+        pi.run("press", "ctrl-alt-d")
+        pi.wait("desktop", "back to the desktop", 10, before)
+        time.sleep(0.5)
+
+    pi.run("new")
+    pi.run("set", "server = find", "desktop = yes")
+    pi.run("power", "on")
+    pi.wait("picture in memory", "the picture of .* is ready", 40)
+    pi.wait("tablet", "points at a place", 10)
+    pi.run("point", 281, 251)                                  # "Show it", in the first window
+    time.sleep(0.5)
+    got = presses(lambda: shows(left(True), 0.05, left(False), 0.1, left(True), 0.05, left(False)))
+    pi.say(got == [], f"a double-click on \"Show it\": the remote screen is there, and that computer got: {' '.join(got) or 'nothing'}")
+    got = presses(lambda: (pi.run("click", "left"), pi.run("type", "a")))
+    pi.say(got == ["RawButtonPress", "RawKeyPress"], f"a click and a key after that, it got: {' '.join(got) or 'nothing'}")
+    back()
+    pi.run("press", "tab")
+    got = presses(lambda: shows(key("ret", True), 0.05, key("ret", False), 0.1, key("ret", True), 1.5, key("ret", False)))
+    pi.say(got == [], f"Enter twice, and the second one stays down: that computer got: {' '.join(got) or 'nothing'}")
+    back()
+
+    # The connection breaks while somebody types and clicks: nothing of it chooses anything on the desktop
+    shows(key("ret", True), 0.05, key("ret", False))
+    pi.run("point", 300, 296)
+    time.sleep(0.7)
+    logins, ended = pi.count("connected to"), pi.count("ended after")
+    pi.run("server", "stop")
+    pi.wait("end of the connection", "ended after", 15, ended)
+    pi.qemu(0.1, left(True), 0.05, left(False), 0.1, key("tab", True), 0.05, key("tab", False), 0.05, key("ret", True), 0.05, key("ret", False))
+    shown = len(pi.pictures())
+    pi.run("server", "start")
+    pi.wait("remote screen, by itself", "PICTURE on the screen", 30, shown)
+    pi.say(pi.count("connected to") == logins + 1, "the server restarts while somebody works there: a click and keys at that moment choose nothing on the desktop, and its screen comes back by itself")
+
+    # Somebody clicks on a server. Then it goes, and another computer says that it has the same name
+    back()
+    shows(("input-send-event", {"events": [{"type": "abs", "data": {"axis": a, "value": v * 32767 // most}} for a, v, most in (("x", 300, 1279), ("y", 296, 719))]}),
+          0.3, left(True), 0.05, left(False))
+    noted = """import socket
+s = socket.create_server(("10.0.2.2", 5905))
+while True:
+    c, who = s.accept()
+    print(who[0], file=open("/tmp/came", "a"), flush=True)
+    c.close()"""
+    subprocess.run(["docker", "exec", "-d", pi.name, "/usr/bin/python3", "-I", "-c", noted], check=True)
+    subprocess.run(["docker", "exec", pi.name, "bash", "-c", "sed -i s/5900/5905/ /etc/avahi/services/vnc.service && pkill -HUP avahi-daemon"], check=True)
+    refused = pi.count("no picture: Test picture .10.0.2.2:5900")
+    pi.run("server", "stop")
+    pi.wait("second try", "no picture: Test picture .10.0.2.2:5900", 30, refused)
+    time.sleep(12)
+    came = pi.exec("cat /tmp/came 2> /dev/null").split()
+    pi.say(not came, f"a server that somebody clicked on goes, and another one takes its name: that one was asked {len(came)} times")
+    pi.back("the right one is there again", lambda: pi.run("server", "start"))
+    pi.proof("hands").write_text(pi.log())
+
+
 def mistake(pi):
     pi.run("new")
     pi.run("set", "prot = 5901")
@@ -1033,8 +1101,8 @@ def port(pi):                                                  # the one USB por
 
 
 # About equally long, one row after the other when there is no room for all of them
-PI4 = [["server", "mistake"], ["desk"], ["login", "hang"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets", "late"]]
-PI3A = [["server", "mistake"], ["desk"], ["login", "hang"], ["port", "names"], ["hostile"], ["sizes"], ["again"], ["wifi"], ["packets", "late"]]
+PI4 = [["server", "mistake"], ["desk"], ["login", "hang", "hands"], ["cable", "usb", "names"], ["hostile"], ["sizes"], ["again"], ["packets", "late"]]
+PI3A = [["server", "mistake"], ["desk"], ["login", "hang", "hands"], ["port", "names"], ["hostile"], ["sizes"], ["again"], ["wifi"], ["packets", "late"]]
 BOARDS = [["start"], *PI4], [["a+start"], *([f"a+{n}" for n in row] for row in PI3A)]
 PARTS = [n for board in BOARDS for row in board for n in row]
 PORT = int(os.environ.get("RPI_VNC_VIEW", 6200))
