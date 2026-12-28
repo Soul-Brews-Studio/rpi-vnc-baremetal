@@ -85,7 +85,7 @@ struct found { char name[64]; uint8_t address[4]; int port; };                  
 
 enum { WINDOW_NETWORK, WINDOW_ADDRESS, WINDOW_SERVER, WINDOW_PICTURE, WINDOW_ABOUT, WINDOWS };       // the first four have an icon in the dock
 struct load {
-    unsigned cpu, celsius, used, memory, rate;                 // %, degrees, MB, MB, KB/s
+    unsigned cpu, celsius, used, memory, rate;                 // %, degrees (0: this Pi does not say), MB, MB, KB/s
 #ifdef RASPBERRY_PI_OS
     int gpu;                        // %; below 0: this Pi does not say
 #endif

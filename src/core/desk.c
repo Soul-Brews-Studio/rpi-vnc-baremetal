@@ -488,7 +488,7 @@ void desk_panel(struct canvas *c, const struct load *l)
     paint_glass(c, r, S(16), S(16), 0x1c1c20, 200);
     paint_badge(c, r.x + S(14), r.y + S(8), S(20));
     paint_text(c, r.x + S(38), r.y + S(23), S(13), true, 0xf5f5f7, "Cat Lab OS");
-    text(says, sizeof says, "%u%%  %u \xc2\xb0""C", l->cpu, l->celsius);
+    text(says, sizeof says, l->celsius ? "%u%%  %u \xc2\xb0""C" : "%u%%", l->cpu, l->celsius);
     load(c, i++, "CPU", 0xffa23e, l->cpu, says);
 #ifdef RASPBERRY_PI_OS
     if (l->gpu < 0) text(says, sizeof says, "not reported");
