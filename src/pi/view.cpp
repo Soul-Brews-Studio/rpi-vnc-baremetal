@@ -701,21 +701,26 @@ void view(const struct settings *s)
                 painted = ms();
             }
         }
+        // A slow processor needs a second or more to draw the desktop. Then the others get as much time as that took, or a picture that comes in
+        // many pieces would wait for one drawing after the other
+        uint64_t start = ms();
         if (!drawn && (starting || (there && desk_busy(&desk))) && after(moving)) {
             move();
-            moving = ms() + 50;
+            moving = ms() + (ms() - start > 50 ? ms() - start : 50);
             quiet = 0;
         }
+        start = ms();
         if (after(second)) {
             every_second();
             second += (ms() - second) / 1000 * 1000 + 1000;
+            if (second < 2 * ms() - start) second = 2 * ms() - start;
             quiet = 0;
         }
         let_others();
         if (quiet < 4 || !CScheduler::Get()->EnumerateTasks(rests, NULL)) continue;    // a packet goes through several hands
-        uint64_t start = CTimer::GetClockTicks64();
+        uint64_t rest = CTimer::GetClockTicks64();
         net_sleep();
-        rested += CTimer::GetClockTicks64() - start;
+        rested += CTimer::GetClockTicks64() - rest;
         quiet = 0;
     }
 }
