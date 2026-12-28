@@ -116,6 +116,7 @@ struct BCM43455State {
     uint32_t rekey;                         /* seconds */
     uint32_t rate;                          /* Mbit/s, 0: no limit */
     uint32_t noise;                         /* of 1000 commands so many */
+    uint32_t lose;                          /* and the next one like this */
 
     NICState *nic;
     uint64_t tx_frames;

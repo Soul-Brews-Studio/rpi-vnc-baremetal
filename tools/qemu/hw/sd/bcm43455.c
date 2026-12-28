@@ -793,6 +793,10 @@ static size_t bcm43455_do_command(SDState *sd, SDRequest *req,
     if (s->noise && g_random_int_range(0, 1000) < s->noise) {
         return 0;                           /* it did not get here */
     }
+    if (s->lose && req->cmd == s->lose) {
+        s->lose = 0;                        /* nor did this one, once */
+        return 0;
+    }
     switch (req->cmd) {
     case 5:                                 /* what are you, are you ready? */
         if (s->rca) {
@@ -1308,6 +1312,8 @@ static const Property bcm43455_properties[] = {
      * it refuses: two letters each, separated by commas.
      */
     DEFINE_PROP_STRING("unknown-countries", BCM43455State, unknown_countries),
+    /* The number of a command. The next one of that kind gets lost */
+    DEFINE_PROP_UINT32("lose", BCM43455State, lose, 0),
 };
 
 static const VMStateDescription bcm43455_vmstate = {

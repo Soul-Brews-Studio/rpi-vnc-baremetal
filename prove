@@ -998,6 +998,10 @@ def wifi(pi):
         pi.wait(f"picture with {lost} of 1000 commands lost", "PICTURE on the screen", 180)
         times.append(pi.pictures()[0])
     pi.say(True, f"1, 2, 5, 5, 10 and 20 of 1000 commands for the chip get lost from the start: the remote picture after {', '.join(times)} s")
+    pi.run("power", "off")
+    pi.run("power", "on", "lose=7")                            # then it has its address, but nobody can talk to it
+    pi.wait("picture with a chip that did not hear that it is selected", "PICTURE on the screen", 60)
+    pi.say(True, f"only the command that selects the chip gets lost, once: the remote picture after {pi.pictures()[0]} s")
 
     for file in "brcmfmac43455-sdio.bin", "brcmfmac43455-sdio.txt", "brcmfmac43455-sdio.clm_blob":
         at = 'd.rindex(b"=") + 1' if file.endswith("txt") else "len(d) // 2"               # not in a comment: the chip never sees those
