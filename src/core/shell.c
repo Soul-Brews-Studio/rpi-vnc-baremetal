@@ -379,6 +379,7 @@ enum ask shell_key(struct shell *sh, const struct desk *d, uint32_t keysym, bool
         return ASK_NOTHING;
     default: return ASK_NOTHING;
     }
+    sh->used = true;
     sh->focus = list[at < 0 ? (step > 0 ? 0 : n - 1) : (at + step + n) % n];
     if (sh->focus.part == SPOT_ROW) sh->marked = d->servers[sh->focus.n];
     change(sh, false);

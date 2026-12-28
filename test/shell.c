@@ -316,6 +316,7 @@ static void keyboard(void)
     check("Enter alone does nothing", key(ENTER) == ASK_NOTHING && !sh.used);
     check("letters do nothing", key('a') == ASK_NOTHING && !sh.used);
     key(TAB);
+    check("Tab: somebody is there", sh.used);
     check("Tab: the first server", key(ENTER) == ASK_SERVER && sh.row == 0);
     key(DOWN);
     check("Down: the second one", key(ENTER) == ASK_SERVER && sh.row == 1);

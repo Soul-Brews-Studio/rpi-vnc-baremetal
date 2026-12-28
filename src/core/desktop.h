@@ -134,7 +134,7 @@ struct shell {
     uint32_t key;                   // that is down
     int grab_x, grab_y;             // where the hand holds the window that it drags
     int row;                        // the server that ASK_SERVER is about
-    bool used;                      // somebody has clicked. The caller may forget it
+    bool used;                      // somebody has clicked, or gone on with Tab or an arrow. The caller may forget it
     bool changed, all;              // the desktop has to be drawn again; also the windows behind the first one
     bool moved;                     // ... or only the pointer
     struct rect arrow;              // where the pointer was drawn
