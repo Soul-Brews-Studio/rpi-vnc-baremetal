@@ -226,13 +226,14 @@ static void waiting(void)                                      // the desktop wi
 static bool go_on(void)                                        // before each wait for the server. false: it is over
 {
     static uint64_t bytes;
-    if (bytes != net_bytes()) bytes = net_bytes(), heard = ms();
+    static int unanswered;                                     // questions. A drawing that takes long must not end the connection
+    if (bytes != net_bytes()) bytes = net_bytes(), heard = ms(), unanswered = 0;
     if (!vnc.ready && after(since + 10000)) stop = "it takes too long to log in";
-    if (vnc.ready && after(heard + 12000)) stop = "the server stopped answering";
+    if (vnc.ready && unanswered > 1 && after(heard + 12000)) stop = "the server stopped answering";
     if (another) stop = "another server was chosen";
     if (stop) return false;
     if (vnc.ready && after(heard + 4000) && after(asked + 4000)) {                     // nothing moves on its screen, or it is gone:
-        asked = ms();                                                                  // ask for one pixel
+        asked = ms(), unanswered++;                                                    // ask for one pixel
         rfb_ask(&vnc, false, (struct rect){ 0, 0, 1, 1 });
     }
     return true;
