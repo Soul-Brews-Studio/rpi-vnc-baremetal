@@ -109,6 +109,11 @@ It has windows, a dock and a menu for the mouse, and the first icon tells about 
 and Esc work, too. Nothing that you do there reaches the other computer. With `desktop = yes` the desktop stays after the start until you
 ask for the remote screen.
 
+A click on a server in the list connects. That computer may ask for the `user` and `password` from `vnc.txt`, and gets them, so click only on
+one that you trust with them. The Pi then stays with its address, also when another computer says that it has the same name. Right after the
+change between desktop and remote screen, clicks and keys do nothing for half a second, or for a whole one when the connection broke: a
+double-click on "Show it" does not click on the other computer, too.
+
 ## Not encrypted
 
 What you see and type goes over the network in the clear. Use it in a network that you trust, or with one cable straight to the other
