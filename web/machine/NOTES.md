@@ -21,9 +21,10 @@ The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embed
 | `patches/wasm-jit.patch` | Kohei Tokunaga's code generator for WebAssembly (v4, January 2026), moved from 10.2.50 to 11.2.0 |
 | `machine.js`, `index.html`, `machine.css` | the page |
 | `cable.js` | the network: ARP, DHCP, mDNS, TCP for one connection. The computer in it is `../viewer/demo.js` |
+| `come.js` | one file as it comes in. When its connection breaks or falls silent, it goes on from there. The same file as in rpi-vnc-openwrt |
 | `ticker.js` | the clock of that network, which also goes on in a tab in the background |
-| `serve.py` | the two headers, 127.0.0.1 only. For both pages |
-| `test.mjs` | checks the page: wrong sizes, an emulator that ends or crashes, no memory, a touch screen, fast typing, a tab in the background |
+| `serve.py` | the two headers, 127.0.0.1 only. For both pages. With `broken` it is a server on a bad day |
+| `test.mjs` | checks the page: wrong sizes, an emulator that ends or crashes, no memory, a touch screen, fast typing, a tab in the background; and `broken`, with that server |
 | `try.mjs` | drives the page in a headless Chrome: pictures, times, serial log; names every request to another host |
 
 ## Measured
@@ -37,7 +38,7 @@ Times after the click:
 | 35 to 57 | 6.5 s | 81 s | 21 s |
 | 69, 59 | 37 s, 8.2 s | 215 s, 114 s | 46 s, 30 s |
 
-- 18 MB to load
+- 6 MB to load, unpacked 18 MB
 - new pictures each second with the demo computer's desktop: 10 to 26
 - not measured on a computer with nothing else to do
 - an earlier version of this page, at a load of 40 to 45: 0.91 to 0.99 GB for the whole Chrome at its peak
