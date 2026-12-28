@@ -30,17 +30,16 @@ The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embed
 
 ## Measured
 
-27 December 2026, headless Chrome 156 on a Core i5-12600K (16 threads) that was busy with other work, 1280x720 (`test.mjs`, one run each).
-Times after the click:
+28 December 2026, headless Chrome 156 on a Core i5-12600K (16 threads), 1280x720 (`test.mjs FOLDER URL time`). Three pairs at a load of 7 to 10:
+the page without `bell.patch` and the page with it, always both at the same moment. The first two are times after the click:
 
-| Load of the computer | First picture (the cat, not the black one before) | Desktop of the demo computer | 21 letters typed at once have arrived after |
-|---|---|---|---|
-| about 31 | 4.1 s | 36 s | 8 s |
-| 35 to 57 | 6.5 s | 81 s | 21 s |
-| 69, 59 | 37 s, 8.2 s | 215 s, 114 s | 46 s, 30 s |
+| | First picture (the cat, not the black one before) | The Pi has the picture of the demo computer | 21 letters typed at once have arrived after | New pictures each second |
+|---|---|---|---|---|
+| without | 3.3 to 4.2 s | 29 to 42 s | 3.6 to 5.7 s | 25 to 36 |
+| with it | 1.7 s | 7.6 to 9.2 s | 1.0 to 1.2 s | 45 to 48 |
 
+- on a very busy computer (load 58, one pair): the picture of the demo computer after 85 s without it, 35 s with it
 - 6 MB to load, unpacked 18 MB
-- new pictures each second with the demo computer's desktop: 10 to 26
 - not measured on a computer with nothing else to do
 - an earlier version of this page, at a load of 40 to 45: 0.91 to 0.99 GB for the whole Chrome at its peak
 
@@ -72,6 +71,7 @@ Times after the click:
 
 - The numbers of the panel (Ctrl+Alt+S) are those of the emulated Pi, which has no real temperature.
 - "Power on" works once; to start again, load the page again.
+- Once, before `bell.patch`, the emulator stood still; the page said so after 30 s, but not why. The reason is not known (issue #23).
 - Only Chrome 156 on Linux was tried. It needs about 1.4 GB of address space, so it is not for phones.
 - In the background the Pi goes on, and takes as much of the processor as before.
 - Seen once, with the clock of the computer: "connection ended after 0 s: the address of this Pi has changed", then it connected

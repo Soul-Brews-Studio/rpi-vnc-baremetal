@@ -221,14 +221,18 @@ const tests = {
   },
 
   async run() {
-    const p = await open(), states = new Set();
-    // looks at the canvas itself, in the moment when the page says that there is a picture
-    await p.ask(`window.black = null; setInterval(() => {
+    const p = await open();
+    // keeps all that the page says once it has a picture, and looks at the canvas itself in the moment when the page says that there is one
+    await p.ask(`window.said = new Set();
+    new MutationObserver(() => measured.picture && said.add(state.textContent.replace(/\\d+ of/, 'n of'))).observe(state, { childList: true });
+    window.black = null; setInterval(() => {
       if (black !== null || !measured.picture) return;
       const c = document.createElement('canvas'); c.width = 64; c.height = 36;
       const x = c.getContext('2d'); x.drawImage(document.getElementById('screen'), 0, 0, 64, 36);
       black = !x.getImageData(0, 0, 64, 36).data.some((v, i) => i % 4 < 3 && v > 64);
     }, 5); power.click()`);
+    // on a quick computer the first remote picture comes while this test still moves the mouse: so it looks at the same time
+    const progress = p.until('measured.ready || /: [1-9]\\d* of/.test(state.textContent) && measured.picture', 500).then(() => p.shot('run-progress'));
     await sleep(2500);
     await p.shot('run-starting');
     await p.click(0.5, 0.5);                                   // hands on a Pi that does not listen yet
@@ -236,13 +240,10 @@ const tests = {
     for (let i = 0; i < 300; i++) await p.mouse('mouseMoved', 0.2 + i / 1000, 0.5);
     check(await p.until('black !== null', 120) && await p.ask('black') === false, 'the first picture is not a black one', `${await p.ask('measured.picture')} ms after the click`);
     await p.shot('run-first');
-    let half = false;
-    for (const end = Date.now() + 400e3; Date.now() < end && !await p.ask('measured.ready'); await sleep(500)) {
-      const state = await p.state();
-      states.add(state.replace(/\d+ of/, 'n of'));
-      if (!half && /: [1-9]\d* of/.test(state)) { half = true; await p.shot('run-progress'); }
-    }
-    check([...states].some(s => s.includes('n of')), 'it tells how much of the first remote picture has come', [...states].join(' / '));
+    await p.until('measured.ready', 400);
+    await progress;
+    const said = await p.ask('[...said].join(" / ")');
+    check(said.includes('demo computer: n of'), 'it tells how much of the first remote picture has come', said);
     await p.show();
     check(await p.ask('measured.desktop'), 'the desktop of the demo computer', `${await p.ask('measured.desktop')} ms after the click`);
     await sleep(5000);
