@@ -32,6 +32,7 @@ try {
   await until('is ready,');                                    // the desktop stays until somebody asks for the picture
   await run(`document.getElementById('desk').click()`);
   await until('PICTURE on the screen');
+  await sleep(600);                                            // what goes down in the first half second does not count
   const screen = Object.values(await ask('POST', id + '/element', { using: 'css selector', value: '#screen' }))[0];
   await ask('POST', `${id}/element/${screen}/click`, {});
   const keys = [...'Hello from Firefox'].flatMap(c => {        // with the Shift key, as a hand does it

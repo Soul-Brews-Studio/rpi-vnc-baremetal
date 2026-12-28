@@ -76,8 +76,11 @@ async function open(at = url, { touch, before, change } = {}) {
       await sleep(5000);
       check(!await p.ask('measured.desktop'), 'its own desktop stays', await p.state());
       check(await p.until('state.textContent.includes("Show it")', 10), 'the page says how to open the remote screen', await p.state());
-      await p.click(284 / 1280, 294 / 720);
+      await p.ask('{ const d = cable.demo.desktop, real = d.pointer; window.clicks = 0; d.pointer = (buttons, x, y) => { clicks += !!buttons; real.call(d, buttons, x, y); }; }');
+      for (const _ of [1, 2]) await p.click(284 / 1280, 294 / 720);        // as many people do it
       check(await p.until('measured.desktop', 60), '"Show it" opens the remote screen');
+      await sleep(600);                                        // for the first half second nothing counts there
+      check(await p.ask('clicks') === 0, 'a second click on it is not one on the demo computer', `${await p.ask('clicks')} came`);
     },
     close: () => chrome.kill(),
   };

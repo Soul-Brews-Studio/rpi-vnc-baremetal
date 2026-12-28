@@ -10,6 +10,7 @@ const size = (new URLSearchParams(location.search).get('size') ?? '1280x720').sp
 let listening = false;                                          // the Pi has found its keyboard and mouse
 let ready = false;                                             // the Pi has the whole remote picture, and waits for a click on "Show it"
 let over = false;                                              // the emulator has stopped, and does not come back
+let shown;                                                     // when the remote screen came, by the visitor's clock and by the Pi's
 
 const FILES = { 'kernel8-rpi4.img': 'the kernel', 'bcm2711-rpi-4-b.dtb': 'the device tree', 'vnc.txt': 'the settings', 'qemu-system-aarch64.wasm': 'the emulator' };
 
@@ -73,7 +74,11 @@ async function start() {
     wasmBinary: files['qemu-system-aarch64.wasm'],
     print: line => {
       time('serial');
-      if (line.includes('PICTURE on the screen')) { time('desktop'); screen.classList.add('picture'); }
+      if (line.includes('PICTURE on the screen')) {
+        time('desktop');
+        shown = { at: performance.now(), pi: window.pi._page_clock() };
+        screen.classList.add('picture');
+      }
       if (line.includes('(points at a place)')) listening = true;
       if (line.includes('] the picture of ')) { time('ready'); ready = true; }
       if (line.includes('back to the desktop')) screen.classList.remove('picture');
@@ -202,12 +207,17 @@ typed('Space Enter Backspace Tab', ' \n\b\t');
 function hands(pi) {
   const KEY = 0, POINT = 1, BUTTON = 2;                        // as in page.c
   const waiting = [], held = new Set(), soft = $('soft');
+  // For half a second after the change to the demo computer the Pi takes no clicks and no keys: a second click on "Show it" was not for that
+  // one. Here its half second can take some of ours, so what comes later than ours waits for its end
+  const wait = at => shown && at > shown.at + 500 && pi._page_clock() - shown.pi < 520;
   // The Pi takes them as fast as it can, and nothing may get lost: a key that never goes up is typed for ever
-  const give = () => { while (waiting.length && !over && pi._page_event(...waiting[0])) waiting.shift(); };
+  const give = () => {
+    while (waiting.length && !over && !(waiting[0].event[0] !== POINT && wait(waiting[0].at)) && pi._page_event(...waiting[0].event)) waiting.shift();
+  };
   const put = (what, a, b, c = 0, d = 0) => {
     if (!listening) return;                                    // as on a real Pi: nobody has seen it
-    if (what === POINT && waiting.at(-1)?.[0] === POINT) waiting.pop();
-    waiting.push([what, a, b, c, d]);
+    if (what === POINT && waiting.at(-1)?.event[0] === POINT) waiting.pop();
+    waiting.push({ event: [what, a, b, c, d], at: performance.now() });
     give();
   };
   setInterval(give, 20);

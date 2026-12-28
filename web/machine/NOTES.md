@@ -55,6 +55,9 @@ Times after the click:
   a wide margin: the remote picture is there when the Pi's clock says 5 s. It also makes a patched watchdog unnecessary, which an earlier version had.
 - **Keys and clicks** wait in `page.c` until the Pi has read those before. QEMU's keyboard keeps 16 events and drops the rest, also that a key
   went up, which the Pi then repeats for ever; and its tablet moves a click that was not read yet to where the pointer is now.
+- **Half a second of the Pi** is longer here. For that time after the change to the other computer the program takes no clicks and no keys (a second
+  click on "Show it" was not for that one). With a load of 50 a visitor would have lost all that he did in 3.5 s. So what comes after half a second of
+  his own waits in the page until the Pi's clock (`page_clock()`) has gone on as far.
 - **When QEMU ends:** a crash of a thread comes as an error of its worker, but an `exit()` tells the page nothing. So QEMU's timer counts, and
   after 30 looks (30 s) without a new number the page says that it has stopped.
 - **The network** is a QEMU hub with our own plug in it. A slow Pi may not answer for seconds, so TCP waits 8 s before it sends again.
