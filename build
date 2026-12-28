@@ -92,7 +92,7 @@ kernel() {                                                     # kernel 4, kerne
     echo "$made" > "$work/$dir/made-with"
   fi
   mkdir -p "$work/out"
-  in_tools bash -c 'cd /work/'$dir' && make -s -j8 -f /lab/src/pi/Makefile LAB=/lab CIRCLEHOME="$CIRCLE" ZLIB=/opt/zlib | grep -v "^  [A-Z]" || [ "${PIPESTATUS[0]}" = 0 ]'
+  in_tools bash -o pipefail -c 'cd /work/'$dir' && make -s -j8 -f /lab/src/pi/Makefile LAB=/lab CIRCLEHOME="$CIRCLE" ZLIB=/opt/zlib | { grep -v "^  [A-Z]" || :; }'
   cmp -s "$work/$dir/$file" "$work/out/$file" || cp "$work/$dir/$file" "$work/out/"
 }
 kernels() { kernel 3; kernel 4; }
