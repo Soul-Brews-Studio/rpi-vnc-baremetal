@@ -7,7 +7,8 @@ the monitor and the serial port, and plays keyboard, mouse and everything behind
     python3 web/machine/serve.py .work/web-out/machine 6496                                          # -> http://127.0.0.1:6496/
     node --experimental-websocket web/machine/try.mjs OUTFOLDER http://127.0.0.1:6496/ 75 40:shot    # Chrome does it by itself
 
-The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (threads). GitHub Pages does not send them.
+The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (threads). Where the server does not send
+them, as on GitHub Pages, `headers.js` adds them: the page loads itself once more, and then has them. It needs https for that, or 127.0.0.1.
 `?size=800x450` gives the Pi a smaller monitor: it is faster. From 640x400, which is the kernel's own limit, to 1920x1080.
 
 ## The files
@@ -23,9 +24,10 @@ The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embed
 | `machine.js`, `index.html`, `machine.css` | the page |
 | `cable.js` | the network: ARP, DHCP, mDNS, TCP for one connection. The computer in it is `../viewer/demo.js` |
 | `come.js` | one file as it comes in. When its connection breaks or falls silent, it goes on from there. The same file as in rpi-vnc-openwrt |
+| `headers.js` | adds the two headers that a server does not send. The same file as in rpi-vnc-openwrt |
 | `ticker.js` | the clock of that network, which also goes on in a tab in the background |
-| `serve.py` | the two headers, 127.0.0.1 only. For both pages. With `broken` it is a server on a bad day |
-| `test.mjs` | checks the page: wrong sizes, an emulator that ends or crashes, no memory, a touch screen, fast typing, a tab in the background; and `broken`, with that server |
+| `serve.py` | the two headers, 127.0.0.1 only. For both pages. With `plain` it does not send them, with `broken` it is a server on a bad day, without them, too |
+| `test.mjs` | checks the page: wrong sizes, an emulator that ends or crashes, no memory, a touch screen, fast typing, a tab in the background; and `plain` and `broken`, each with that server |
 | `try.mjs` | drives the page in a headless Chrome: pictures, times, serial log; names every request to another host |
 
 ## Measured

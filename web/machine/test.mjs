@@ -1,5 +1,6 @@
 // Checks the page in a headless Chrome, and says what it saw (node 20 needs --experimental-websocket):
 // node test.mjs FOLDER URL [size crash error memory desk touch time run]
+// node test.mjs FOLDER URL plain           with "serve.py ... plain" at that address
 // node test.mjs FOLDER URL broken          with "serve.py ... broken" at that address, started for this one test: it counts
 // Pictures go to FOLDER. "run" takes some minutes: it types faster than the Pi reads, and leaves the page in the background for a while.
 import { spawn } from 'node:child_process';
@@ -90,6 +91,7 @@ async function open(at = url, { touch, before, change } = {}) {
   };
   await send('Page.navigate', { url: at });
   await sleep(1500);
+  await p.until('crossOriginIsolated || state.textContent.includes("no threads")', 30);       // the page may have to load itself once more
   return p;
 }
 
@@ -141,6 +143,18 @@ const tests = {
     check(await p.until('state.textContent.includes("did not work")', 40), 'the page says that there is no memory', await p.state());
     check(await p.button() === 'Power on', 'and can be tried again', await p.button());
     p.close();
+  },
+
+  async plain() {                                              // a server that only hands out files
+    const p = await open();
+    check(await p.ask('crossOriginIsolated') && await p.button() === 'Power on', 'the page adds the headers itself that its server does not send', await p.state());
+    await p.ask('power.click()');
+    await p.show();
+    await p.shot('plain');
+    p.close();
+    const q = await open(url, { before: 'delete Navigator.prototype.serviceWorker' });
+    check(await q.button() === 'Power on (off)' && /no threads/.test(await q.state()), 'where that is not possible, the page says so', await q.state());
+    q.close();
   },
 
   async broken() {                                             // downloads that break: what the server does is in serve.py
@@ -313,6 +327,6 @@ const tests = {
     p.close();
   },
 };
-for (const name of only.length ? only : Object.keys(tests).filter(t => t !== 'broken')) { console.log(`-- ${name}`); await tests[name](); }
+for (const name of only.length ? only : Object.keys(tests).filter(t => !['plain', 'broken'].includes(t))) { console.log(`-- ${name}`); await tests[name](); }
 console.log(bad ? `${bad} WRONG` : 'all good');
 process.exit(bad ? 1 : 0);

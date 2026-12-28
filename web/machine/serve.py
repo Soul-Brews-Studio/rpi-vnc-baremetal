@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""serve.py FOLDER PORT [broken]: this folder as web pages, for this computer only.
+"""serve.py FOLDER PORT [plain | broken]: this folder as web pages, for this computer only.
 
-A page may use threads (SharedArrayBuffer) only when it comes with the two Cross-Origin headers; "python -m http.server" does not send them.
-"broken" is that server on a bad day, to try the page of the whole machine with: see below.
+A page may use threads (SharedArrayBuffer) only when it comes with the two Cross-Origin headers; "python -m http.server" does not send them, and
+with "plain" this one does not, either: headers.js has to do it then. "broken" is that server on a bad day, to try the page of the whole
+machine with: see below.
 """
 import collections, functools, http.server, pathlib, sys, time
 
@@ -12,9 +13,10 @@ class Pages(http.server.SimpleHTTPRequestHandler):
                       ".img": "application/octet-stream", ".dtb": "application/octet-stream", ".gz": "application/octet-stream", ".linux": "text/plain"}
 
     def end_headers(self):
-        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
-        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
-        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        if len(sys.argv) == 3:
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()
@@ -61,7 +63,7 @@ class Broken(Pages):
 
 if __name__ == "__main__":
     how = " ".join(sys.argv[3:])
-    if len(sys.argv) < 3 or how not in ("", "broken"):
+    if len(sys.argv) < 3 or how not in ("", "plain", "broken"):
         sys.exit(__doc__)
-    kind = functools.partial(Broken if how else Pages, directory=sys.argv[1])
+    kind = functools.partial(Broken if how == "broken" else Pages, directory=sys.argv[1])
     http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])), kind).serve_forever()
