@@ -88,6 +88,7 @@ prepare() {
     cd .. && mv qemu-11.2.0 $src && cd $src
     patch -p1 < /tools/qemu.patch
     patch -p1 < /page/patches/page.patch
+    patch -p1 < /page/patches/bell.patch
     local how=(--enable-tcg-interpreter --wasm64-32bit-address-limit)
     if [ $mode = jit ]; then patch -p1 < /page/patches/wasm-jit.patch; how=(--enable-wasm64-32bit-address-limit); fi
     cp /page/cat.mak configs/devices/aarch64-softmmu/cat.mak

@@ -17,6 +17,7 @@ The page needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embed
 | `Dockerfile`, `build-qemu.sh`, `in-box.sh` | the tool box (Emscripten 5.0.2), and the build in it. Every download has its checksum |
 | `cat.mak` | the devices in this QEMU. Four of them (`ARM_GIC`, `OR_IRQ`, `SPLIT_IRQ`, `UNIMP`) and `PCIE_PORT`, `ARM_GICV5` are needed but not selected by QEMU's own `RASPI` |
 | `patches/page.patch` | 1 GB of memory instead of 2 (board revision a03111, a real one), cores 1 to 3 off, and wires to `page.c`: where the picture is, what keyboard and tablet still hold |
+| `patches/bell.patch` | the threads of QEMU wake each other through shared memory, not through pipes, and its main loop sleeps when it has nothing to do |
 | `page.c` | goes into QEMU as `net/page.c`: picture, keys, mouse, network frames. The page calls its functions |
 | `patches/wasm-jit.patch` | Kohei Tokunaga's code generator for WebAssembly (v4, January 2026), moved from 10.2.50 to 11.2.0 |
 | `machine.js`, `index.html`, `machine.css` | the page |
@@ -54,6 +55,10 @@ Times after the click:
   there was no remote picture after 4 minutes; with this, 8 of 8 runs had one, after 98 to 215 s, at a load of 44 to 75. The price: the Pi's own
   times (serial port, top right on its screen) pass more slowly than ours. Shifts 0, 2, 3, 4 were tried twice each: the differences are smaller than those between two runs. 3 leaves
   a wide margin: the remote picture is there when the Pi's clock says 5 s. It also makes a patched watchdog unnecessary, which an earlier version had.
+- **How QEMU's threads wake each other:** elsewhere they write into pipes and sleep in `ppoll()`. In a page only the browser's own thread can
+  write into a pipe, and Emscripten's `ppoll()` returns at once with "not implemented". So the Pi's processor stood still for every wake-up until
+  that thread had time, up to 1215 times a second, and the main loop never slept. With `patches/bell.patch` a wake-up is a flag in the shared
+  memory and a bell. The page of rpi-vnc-openwrt had it first.
 - **Keys and clicks** wait in `page.c` until the Pi has read those before. QEMU's keyboard keeps 16 events and drops the rest, also that a key
   went up, which the Pi then repeats for ever; and its tablet moves a click that was not read yet to where the pointer is now.
 - **Half a second of the Pi** is longer here. For that time after the change to the other computer the program takes no clicks and no keys (a second

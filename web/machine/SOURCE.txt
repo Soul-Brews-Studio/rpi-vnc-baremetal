@@ -5,6 +5,7 @@ qemu-system-aarch64.wasm.gz, qemu-system-aarch64.js
   (sha256 baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5), changed by these files of this project:
     tools/qemu.patch                       three corrections to the emulated Raspberry Pi 4 (network, PCI Express, USB)
     web/machine/patches/page.patch         1 GB of memory, one processor core, wires to page.c
+    web/machine/patches/bell.patch         its threads wake each other through shared memory, not through pipes
     web/machine/page.c                     picture, keys, mouse and network cable for the page. New, GPL version 2 or later
     web/machine/patches/wasm-jit.patch     the code generator for WebAssembly by Kohei Tokunaga, sent to QEMU's list on 2026-01-26, MIT and
                                            GPL version 2 or later; moved to QEMU 11.2.0 by us
