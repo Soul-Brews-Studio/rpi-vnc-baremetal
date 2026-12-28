@@ -137,6 +137,7 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [src/core/scale.c](src/core/scale.c), [waiting.c](src/core/waiting.c) | fits the picture to the monitor; the words while there is no picture |
 | [src/core/shell.c](src/core/shell.c) | the desktop under a hand: where its windows and buttons are, and what a click does |
 | [src/core/desk.c](src/core/desk.c), [paint.c](src/core/paint.c) | **Cat Lab OS**, the look: windows, dock, panel; smooth letters, glass, shadows and pictures, without any graphics library |
+| [src/core/desktop.h](src/core/desktop.h) | all that another program needs to have the same desktop: this header and six files of `src/core`. rpi-vnc-boot does that |
 | [patches/](patches/), [tools/qemu.patch](tools/qemu.patch) | what we corrected in Circle and in QEMU |
 | [patches/pi3/](patches/pi3), [tools/qemu/](tools/qemu) | the same for the Pi 3 A+, and the emulated Wi-Fi chip with its access point |
 

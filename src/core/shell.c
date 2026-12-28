@@ -212,7 +212,14 @@ static int window_of(struct spot at) { return at.part == SPOT_ROW ? WINDOW_SERVE
 
 static bool is_server(const struct desk *d, int n, const struct found *f)
 {
-    return n < d->count && !memcmp(d->servers[n].address, f->address, 4) && d->servers[n].port == f->port && !strcmp(d->servers[n].name, f->name);
+    if (n >= d->count) return false;
+    const struct found *is = &d->servers[n];
+#ifdef RASPBERRY_PI_OS
+    const bool there = !strcmp(is->host, f->host);
+#else
+    const bool there = !memcmp(is->address, f->address, 4);
+#endif
+    return there && is->port == f->port && !strcmp(is->name, f->name);
 }
 
 // The list of the servers may be a new one. A click that has begun is only for the server that was under it; the mark of the keyboard

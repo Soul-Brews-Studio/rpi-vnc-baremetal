@@ -1,6 +1,6 @@
 // What shell.c and desk.c know of each other: the first one says where everything is, the second one draws it there.
 #pragma once
-#include "core.h"
+#include "desktop.h"
 
 struct size { int up, down; };                                 // the drawing is made for 1280 x 720; everything grows with the monitor
 #define S(n) ((n) * s.up / s.down)

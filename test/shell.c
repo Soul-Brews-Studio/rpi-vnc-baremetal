@@ -4,15 +4,23 @@
 #include <stdio.h>
 #include <string.h>
 
-#ifdef WIFI                                                    // for a Pi without a network port
+#ifdef RASPBERRY_PI_OS                                         // one program for the cable and the Wi-Fi, and with its own words for them
+#define NET .online = true, .network = { "The cable is in", "The Ethernet port works", "" }
+#elif defined WIFI                                             // for a Pi without a network port
 #define NET .wifi = WIFI_JOINED, .network = "cafe"
 #else
 #define NET .port = true, .cable = true
 #endif
 
+#ifdef RASPBERRY_PI_OS
+#define AT(a, b, c, d) #a "." #b "." #c "." #d
+#else
+#define AT(a, b, c, d) { a, b, c, d }
+#endif
+
 static struct shell sh;
 static struct desk d;
-static const struct found two[] = { { "Anna\xe2\x80\x99s Mac", { 192, 0, 2, 20 }, 5900 }, { "Demo", { 192, 0, 2, 21 }, 5901 } };
+static const struct found two[] = { { "Anna\xe2\x80\x99s Mac", AT(192, 0, 2, 20), 5900 }, { "Demo", AT(192, 0, 2, 21), 5901 } };
 static int failed, w, h;
 
 static void check(const char *what, bool good)
@@ -150,7 +158,19 @@ static bool says(const struct page *p, const char *what)
 static void network(void)                                      // the first icon of the dock and its window
 {
     struct page p;
-#ifdef WIFI
+#ifdef RASPBERRY_PI_OS
+    for (int i = 0; i < 4; i++) {
+        begin();
+        d.wireless = i & 1, d.online = i & 2;
+        d.network[0] = "One", d.network[1] = "Two", d.network[2] = i ? "Three" : "";
+        if (!d.online) d.address = "";
+        desk_page(&p, &d, &sh, WINDOW_NETWORK);
+        check("its words are those of the program", !strcmp(p.title, "One") && !strcmp(p.lines[0], "Two") && says(&p, "Three") == !!i);
+        check("what came in, if something can", says(&p, "Received") == d.online);
+        desk_page(&p, &d, &sh, WINDOW_ADDRESS);
+        check("where an address would come from", d.online || (says(&p, "Wi-Fi") == d.wireless && says(&p, "cable") == !d.wireless));
+    }
+#elif defined WIFI
     static const char *const names[] = { "", "cafe", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" };
     for (int i = 0; i < 3 * 2 * (WIFI_JOINED + 1); i++) {      // each state, with each name, and with a mistake in vnc.txt
         begin();
@@ -190,7 +210,7 @@ static void network(void)                                      // the first icon
 
 static void changes(void)                                      // of the list, while a hand is on it
 {
-    static const struct found more[] = { { "Aaa", { 192, 0, 2, 19 }, 5900 }, { "Demo", { 192, 0, 2, 21 }, 5901 }, { "Demo", { 192, 0, 2, 22 }, 5901 } };
+    static const struct found more[] = { { "Aaa", AT(192, 0, 2, 19), 5900 }, { "Demo", AT(192, 0, 2, 21), 5901 }, { "Demo", AT(192, 0, 2, 22), 5901 } };
     int x, y;
     begin();
     d.count = 1;

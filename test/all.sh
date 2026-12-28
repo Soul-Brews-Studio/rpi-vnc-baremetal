@@ -11,24 +11,33 @@ warnings="-std=gnu11 -g -Wall -Wextra -fno-sanitize-recover=all -DEXACT_SCRATCH"
 # All of src/core, once for each compiler. A task on the Pi has a small stack, so no function may take much of it.
 core() {        # NAME COMPILER...
   mkdir "$1"
-  printf '%s\n' /lab/src/core/*.c | xargs -P 8 -I{} sh -c "cd $1 && ${*:2} -c {}"
+  printf '%s\n' "${files[@]}" | xargs -P 8 -I{} sh -c "cd $1 && ${*:2} -c {}"
   ar rcs "$1.a" "$1"/*.o
 }
+files=(/lab/src/core/*.c)
 core gcc gcc $warnings -O2 -fsanitize=address,undefined -Werror=frame-larger-than=2048
 core clang clang $warnings -O1 -fsanitize=fuzzer-no-link,address,undefined
 # And as it is on a Pi without a network port. What differs is tested once more, with "-wifi" behind its name
 core gcc-wifi gcc $warnings -DWIFI -O2 -fsanitize=address,undefined -Werror=frame-larger-than=2048
 core clang-wifi clang $warnings -DWIFI -O1 -fsanitize=fuzzer-no-link,address,undefined
-of() { case "$1" in *-wifi) wifi=-wifi define=-DWIFI ;; *) wifi='' define='' ;; esac; file=${1%-wifi}; }
+# And the desktop alone, as rpi-vnc-boot has it on Raspberry Pi OS: "-pios"
+files=(/lab/src/core/{desk,shell,paint,shapes,cat,text}.c)
+core gcc-pios gcc $warnings -DRASPBERRY_PI_OS -O2 -fsanitize=address,undefined -Werror=frame-larger-than=2048
+core clang-pios clang $warnings -DRASPBERRY_PI_OS -O1 -fsanitize=fuzzer-no-link,address,undefined
+of() {
+  file=$1 kind='' define=''
+  case "$1" in *-wifi) kind=-wifi define=-DWIFI ;; *-pios) kind=-pios define=-DRASPBERRY_PI_OS ;; esac
+  file=${1%"$kind"}
+}
 
 tests() { find /lab/test -name '*.c' -printf '%f\n' | sed 's/\.c$//' | grep "$@" | sort; }
-run_test() { of "$1"; gcc $warnings $define -O2 -fsanitize=address,undefined -o "$1" "/lab/test/$file.c" "gcc$wifi.a" -lz -lxkbcommon && "./$1"; }
+run_test() { of "$1"; gcc $warnings $define -O2 -fsanitize=address,undefined -o "$1" "/lab/test/$file.c" "gcc$kind.a" -lz -lxkbcommon && "./$1"; }
 run_fuzzer() {
   of "$1"
   mkdir "$1.seeds"
   # Some tests can write down what they try: the fuzzer goes on from there
   ! grep -q argc "/lab/test/${file#fuzz-}.c" || "./${1#fuzz-}" "$1.seeds" > /dev/null
-  clang $warnings $define -O1 -fsanitize=fuzzer,address,undefined -o "$1" "/lab/test/$file.c" "clang$wifi.a" -lz &&
+  clang $warnings $define -O1 -fsanitize=fuzzer,address,undefined -o "$1" "/lab/test/$file.c" "clang$kind.a" -lz &&
     "./$1" -max_total_time="$seconds" -timeout=5 -max_len=4000 "$1.seeds"
 }
 
@@ -48,8 +57,8 @@ all() {         # FUNCTION NAME...: at the same time
   done
 }
 # shellcheck disable=SC2046
-all run_test $(tests -v '^fuzz-') settings-wifi waiting-wifi desk-wifi shell-wifi
+all run_test $(tests -v '^fuzz-') settings-wifi waiting-wifi desk-wifi shell-wifi desk-pios shell-pios
 # shellcheck disable=SC2046
-[ "$seconds" = 0 ] || all run_fuzzer $(tests '^fuzz-') fuzz-settings-wifi fuzz-shell-wifi
+[ "$seconds" = 0 ] || all run_fuzzer $(tests '^fuzz-') fuzz-settings-wifi fuzz-shell-wifi fuzz-shell-pios
 [ "$failed" = 0 ] && echo "all passed" || echo "some failed"
 exit "$failed"

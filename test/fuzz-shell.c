@@ -17,7 +17,9 @@ static int byte(void)
     return chance >> 11 & 255;
 }
 
-#ifdef WIFI                                                    // for a Pi without a network port
+#ifdef RASPBERRY_PI_OS                                         // one program for the cable and the Wi-Fi, and with its own words for them
+#define NET .wireless = a & 2, .online = a & 4, .network = { lines[a & 3], lines[b & 3], lines[b >> 2 & 3] }
+#elif defined WIFI                                             // for a Pi without a network port
 #define NET .wifi = a >> 1 & 7, .network = a & 128 ? "" : name
 #else
 #define NET .port = a & 2, .cable = a & 4
@@ -40,7 +42,11 @@ static void news(void)
                        .load = a & 128 ? &load : NULL };
     if (d.words.count > WAITING_LINES) d.words.count = WAITING_LINES;
     for (int i = 0; i < 63; i++) name[i] = list[b % 17].name[i] = i < b % 64 ? a + i * b : 0;
+#ifdef RASPBERRY_PI_OS
+    for (int i = 0; i < 45; i++) list[b % 17].host[i] = i < a % 46 ? b + i * a : 0;
+#else
     list[b % 17].address[0] = a;
+#endif
     shell_news(&sh);
 }
 
