@@ -67,7 +67,7 @@ page() {
   # The settings of the page are those of the card, but its desktop stays: a visitor wants to try it
   sed -i 's/^desktop = no\(\r\?\)$/desktop = yes\1/' "$out/vnc.txt"
   grep -q '^desktop = yes' "$out/vnc.txt"
-  docker run --rm -v "$work/build:/build:ro" "$box" bash -c "$(declare -f licences); licences ${MODE:-jit}" > "$out/LICENCES-emulator.txt"
+  docker run --rm -v "$work/build:/build:ro" "$box" bash -ec "$(declare -f licences); licences ${MODE:-jit}" > "$out/LICENCES-emulator.txt"
   (cd "$out" && sha256sum kernel8-rpi4.img bcm2711-rpi-4-b.dtb qemu-system-aarch64.wasm qemu-system-aarch64.js && gzip -9nf kernel8-rpi4.img bcm2711-rpi-4-b.dtb qemu-system-aarch64.wasm)
 }
 

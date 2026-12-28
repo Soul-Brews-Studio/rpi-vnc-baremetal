@@ -160,7 +160,7 @@ function picture(pi, time) {
     state.textContent = there ? `The Pi is on. New pictures: ${measured.rate.toFixed(1)} each second.`
       : !bar.hidden ? `The first picture of the demo computer: ${((most - left) / 1e3).toFixed(0)} of ${(most / 1e3).toFixed(0)} kB have reached the Pi.`
       : ready ? 'Click the icons, drag the windows. "Show it" opens the remote screen. The Pi follows your hand a few seconds late.'
-      : 'The Pi is on. It finds the demo computer after about one minute, on a busy computer after three or more.';
+      : 'The Pi is on. It finds the demo computer after about ten seconds, on a slow or busy computer after a minute.';
   }, 1000);
 }
 

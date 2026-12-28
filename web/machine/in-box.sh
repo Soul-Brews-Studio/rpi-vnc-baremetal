@@ -5,6 +5,7 @@ export TARGET=/work/target
 export CPATH=$TARGET/include PKG_CONFIG_PATH=$TARGET/lib/pkgconfig EM_PKG_CONFIG_PATH=$TARGET/lib/pkgconfig
 export CFLAGS="-O3 -pthread -DWASM_BIGINT -sMEMORY64=1"
 export CXXFLAGS=$CFLAGS LDFLAGS="-sWASM_BIGINT -sASYNCIFY=1 -L$TARGET/lib -sMEMORY64=1"
+export PYTHONHASHSEED=0                                        # QEMU's decodetree.py writes in the order of Python's sets, else a new one each time
 jobs=${JOBS:-6}
 
 fresh() {                                                      # unpacks $1.tar.* into /work/build/$1, new
@@ -88,6 +89,7 @@ prepare() {
     cd .. && mv qemu-11.2.0 $src && cd $src
     patch -p1 < /tools/qemu.patch
     patch -p1 < /page/patches/page.patch
+    patch -p1 < /page/patches/bell.patch
     local how=(--enable-tcg-interpreter --wasm64-32bit-address-limit)
     if [ $mode = jit ]; then patch -p1 < /page/patches/wasm-jit.patch; how=(--enable-wasm64-32bit-address-limit); fi
     cp /page/cat.mak configs/devices/aarch64-softmmu/cat.mak
