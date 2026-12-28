@@ -53,7 +53,7 @@ long as it takes; how often that happens on a real board is not known. [What was
 
 | | this one | [rpi-vnc-openwrt](https://github.com/Soul-Brews-Studio/rpi-vnc-openwrt) | [rpi-vnc-boot](https://github.com/Soul-Brews-Studio/rpi-vnc-boot) |
 |---|---|---|---|
-| Under the viewer | nothing: [Circle](https://github.com/rsta2/circle), a C++ library, is part of the program | OpenWrt, a small Linux. Viewer and desktop are the same as here | Raspberry Pi OS Lite, 64 bit |
+| Under the viewer | nothing: [Circle](https://github.com/rsta2/circle), a C++ library, is part of the program | OpenWrt, a small Linux. Viewer and desktop are the same as here | Raspberry Pi OS Lite, 64 bit. The desktop is the same as here, the viewer is another one |
 | Remote picture in the emulator (Pi 4), without the time of the firmware | 2 to 6 seconds; Pi 3 A+, which has to join a Wi-Fi network first: 7 to 13 | 7 to 11 seconds; Pi 3 A+: 13 to 18 | 31 to 40 seconds |
 | Image, compressed | 5.6 MB with xz, for both boards; there is no download, `just build` makes it | 13 MB, ready to download | 624 MB |
 | Models | Pi 4 Model B, Pi 3 Model A+; one card for both | Pi 4 Model B, Pi 3 Models A+, B and B+; one card for all | Pi 3 and 4 emulated; the base image supports more |
