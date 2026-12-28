@@ -95,7 +95,7 @@ static void press(struct keys *k, uint8_t usage, uint32_t ms)
         k->desk(k->ctx);
     } else if (k->map[1] && ((is == SHIFT && on & ALT) || (is == ALT && on & SHIFT))) {
         k->group ^= 1;
-    } else if (keysym) {
+    } else if (keysym && (is || !k->early)) {                  // too early: this finger does nothing until it has been up
         k->sent[usage] = keysym;
         k->caps ^= is == CAPS;
         k->num ^= is == NUM;
@@ -127,6 +127,20 @@ static void which_are_down(const struct keys *k, bool down[256])               /
     down[0] = false;                                           // an empty place in a report
 }
 
+void keys_go_on(struct keys *k, uint32_t ms, unsigned pause)
+{
+    bool down[256];
+    which_are_down(k, down);
+    for (int u = LEFT_CTRL; u < LEFT_CTRL + 8; u++) {
+        uint32_t keysym = symbol(k, u, active(k));
+        if (!down[u] || k->sent[u] || !effect(keysym)) continue;               // in some layouts one of them is an ordinary key
+        k->sent[u] = keysym;
+        k->key(k->ctx, keysym, true);
+    }
+    k->early = pause;
+    k->from = ms + pause;
+}
+
 void keys_report(struct keys *k, int keyboard, uint8_t modifiers, const uint8_t usages[6], uint32_t ms)
 {
     bool before[256], now[256];
@@ -147,6 +161,7 @@ void keys_report(struct keys *k, int keyboard, uint8_t modifiers, const uint8_t 
 
 void keys_repeat(struct keys *k, uint32_t ms)
 {
+    if (k->early && (int32_t)(ms - k->from) >= 0) k->early = false;            // here, and not in press(): the next key may come in a month
     if (!k->held || (int32_t)(ms - k->next) < 0) return;
     k->next += AGAIN;
     if ((int32_t)(ms - k->next) >= 0) k->next = ms + AGAIN;    // somebody was busy: what was missed does not come in a burst

@@ -190,7 +190,8 @@ async function desktop() {                                     // Cat Lab OS und
   let h = await heard();
   check('that click is not one there', h.length > 0 && h.every(e => e.length === 3 && !e[2]), JSON.stringify(h));
 
-  // To the desktop while a button and a key are down
+  // To the desktop while a button and a key are down. What goes down in the first half second does not count, see go_on_with() in view.cpp
+  await sleep(600);
   await mouse('mouseMoved', 400, 550);
   await mouse('mousePressed', 400, 550, 1);
   await mouse('mouseMoved', 420, 560, 1);
@@ -214,8 +215,12 @@ async function desktop() {                                     // Cat Lab OS und
   await run('catlab.demo.desktop.text = ""');
 
   let from = (await log()).length;
-  await tap1(284, 296);
+  await mouse('mouseMoved', 284, 296);
+  await Promise.all([1, 0, 1, 0].map(down => mouse(down ? 'mousePressed' : 'mouseReleased', 284, 296, down)));       // a double-click
+  await sleep(250);
   check('"Show it" is there at once', (await log()).slice(from).includes('PICTURE') && await shows() === 2);
+  h = await heard();
+  check('and a second click on it is not one there', h.length > 0 && h.every(e => e.length === 3 && !e[2]), JSON.stringify(h));
   await click('desk');
   await sleep(300);
   check('the button Desktop', await shows() === 1 && await run(`document.getElementById('desk').textContent`) === 'Remote screen');
@@ -296,6 +301,8 @@ async function desktop() {                                     // Cat Lab OS und
   await sleep(6000);
   await shot('34-the-chosen-one-is-gone');
   check('a chosen server that is gone: no other one takes its place', await shows() === 1 && !(await log()).slice(from).includes('connected to'), (await log()).slice(from));
+  await tap1(164, 296);                                        // "Look again": the list has only the demo computer now
+  await sleep(2500);
   await tap1(300, 365);
   await until('PICTURE on the screen: Demo computer', 20, from);
   await chord('d');
@@ -457,6 +464,7 @@ try {
   await click('power');
   await until('PICTURE on the screen', 30, from);
   check('power off and on again', true);
+  await sleep(600);                                            // what is typed in the first half second does not count
 
   // Esc gives the keyboard back; the keyboard of a phone; the wheel; Caps Lock
   await run(`document.getElementById('screen').focus()`);
@@ -470,6 +478,7 @@ try {
   // Another card: a larger monitor, so the picture is scaled; a second keyboard layout; the panel from the start
   await boot(`.replace(/^resolution =.*$/m, 'resolution = 1920x1080').replace(/^keyboard =.*$/m, 'keyboard = us,th').replace(/^stats =.*$/m, 'stats = yes')`);
   await until('shown as 1920x1080', 30, from);
+  await sleep(600);
   await run(`document.getElementById('screen').focus()`);
   await key('Enter', 'Enter');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Alt', code: 'AltLeft', modifiers: 1 });

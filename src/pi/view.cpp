@@ -41,7 +41,8 @@ static uint64_t rested;                                        // us that nobody
 
 static struct keys keys;
 static struct mouse mouse;
-static int muted;                                              // buttons that were down when the monitor changed: they count for neither side
+static int muted;                                              // buttons that were down when the monitor changed: they count for neither side ...
+static uint64_t early;                                         // ... nor do those that go down until this time, see go_on_with()
 static struct { int x, y, buttons; } told_server;              // of the mouse, the last time
 static enum { STAY, COMES, ASKED } wish;                       // the remote screen: not now; as soon as it is ready; and somebody waits for it
 static bool picked, another;                                   // somebody clicked on a server; and it is not the one that we were busy with
@@ -225,13 +226,14 @@ static void waiting(void)                                      // the desktop wi
 static bool go_on(void)                                        // before each wait for the server. false: it is over
 {
     static uint64_t bytes;
-    if (bytes != net_bytes()) bytes = net_bytes(), heard = ms();
+    static int unanswered;                                     // questions. A drawing that takes long must not end the connection
+    if (bytes != net_bytes()) bytes = net_bytes(), heard = ms(), unanswered = 0;
     if (!vnc.ready && after(since + 10000)) stop = "it takes too long to log in";
-    if (vnc.ready && after(heard + 12000)) stop = "the server stopped answering";
+    if (vnc.ready && unanswered > 1 && after(heard + 12000)) stop = "the server stopped answering";
     if (another) stop = "another server was chosen";
     if (stop) return false;
     if (vnc.ready && after(heard + 4000) && after(asked + 4000)) {                     // nothing moves on its screen, or it is gone:
-        asked = ms();                                                                  // ask for one pixel
+        asked = ms(), unanswered++;                                                    // ask for one pixel
         rfb_ask(&vnc, false, (struct rect){ 0, 0, 1, 1 });
     }
     return true;
@@ -293,21 +295,30 @@ static void let_go(void)                                       // before the mon
     muted = mouse.buttons;
 }
 
+// The monitor shows something else now, and learns which of Shift, Ctrl and Alt are down. A hand needs a moment to see it: what it presses
+// within these ms was meant for the side before
+static void go_on_with(unsigned pause)
+{
+    keys_go_on(&keys, now(), pause);
+    early = ms() + pause;
+}
+
 static void show_remote(void)
 {
-    if (!drawn) let_go();
-    bool by_hand = !drawn && wish == ASKED;
+    const bool new_here = !drawn, by_hand = new_here && wish == ASKED;
+    if (new_here) let_go();
     drawn = true;
     there = starting = false;
     picked = false;
     wish = COMES;                                              // when this connection ends, the next one shows its picture, too
     *told = 0;
     show_all();
+    if (new_here) go_on_with(500);                             // a second click on "Show it" is not for the other computer
     say("PICTURE on the screen: %s, \"%s\", %dx%d shown as %dx%d", server, vnc.name, vnc.w, vnc.h, scale.dw, scale.dh);
     if (by_hand && mouse.there && controls()) tell_server(mouse.x, mouse.y, 0);          // its pointer comes to the hand
 }
 
-static bool shows_itself(void) { return wish != STAY && !mouse.buttons; }              // never while somebody drags a window
+static bool shows_itself(void) { return wish != STAY && !shell.buttons; }              // never while somebody drags a window
 
 static void host_updated(void *)
 {
@@ -350,7 +361,14 @@ static bool choose(uint8_t address[4], int *port)              // vnc.txt names 
     struct found f[SERVERS + 1];
     chosen = { };                                              // a click counts from now on, also one on the last server
     *port = conf.port;
-    if (!searches() && !pick.port) {
+    if (pick.port) {                                           // a click means this address: anybody can say that he has the same name, and
+        chosen = pick;                                         // would get our password
+        memcpy(address, chosen.address, 4);
+        *port = chosen.port;
+        name_server(chosen);
+        return true;
+    }
+    if (!searches()) {
         text(server, sizeof server, "%s:%d", conf.server, conf.port);
         ask_network(true);
         bool known = net_lookup(conf.server, address);
@@ -365,10 +383,9 @@ static bool choose(uint8_t address[4], int *port)              // vnc.txt names 
         chosen = home;
         return true;
     }
-    const char *name = pick.port ? pick.name : conf.server[4] ? conf.server + 5 : "";
+    const char *name = conf.server[4] ? conf.server + 5 : "";
     int count = servers(name, f), at = -1;
-    for (int i = 0; i < count; i++)                            // of two with the same name, the one that somebody clicked on
-        if ((!*name || find_same_name(name, f[i].name)) && (at < 0 || same(f[i], pick))) at = i;
+    for (int i = count - 1; i >= 0; i--) if (!*name || find_same_name(name, f[i].name)) at = i;
     if (last.port) f[count++] = last;                          // nobody announces a server now? Then where it was
     if (at < 0 && last.port && (!*name || find_same_name(name, last.name))) at = count - 1;
     if (at >= 0) {
@@ -433,7 +450,10 @@ static void stay_connected(void)                               // until it is ov
     text(reason, sizeof reason, "%c%s", *why >= 'a' && *why <= 'z' ? *why - 32 : *why, why + 1);
     rfb_end(&vnc);
     net_close();
-    if (drawn) let_go();
+    if (drawn) {
+        let_go();
+        go_on_with(1000);                                      // who works there needs a moment to see that it is gone
+    }
     drawn = complete = false;                                  // if the desktop is there, it stays and says why
     news = true;
     since = ms();
@@ -521,7 +541,7 @@ static void go_to(const struct found &f)                       // somebody has c
     retry = 0;
     const bool this_one = same(f, chosen) && !another;         // it is connected, or on its way, or it was the last one
     if (same(f, home)) pick = { };
-    else last = pick = f;                                      // and if it is gone, no other one takes its place
+    else pick = f;                                             // and if it is gone, no other one takes its place
     if (this_one) return;
     another = news = true;
     *reason = 0;
@@ -560,6 +580,7 @@ static void send_key(void *, uint32_t keysym, bool down)
 
 static void send_pointer(void *, int x, int y, int buttons)
 {
+    if (!after(early)) muted |= buttons;
     muted &= buttons;
     buttons &= ~muted;
     if (there) {
@@ -578,6 +599,7 @@ static void to_desktop(void *)                                 // Ctrl+Alt+D
     drawn = false;
     say("back to the desktop");
     waiting();
+    go_on_with(0);                                             // no moment: it was this hand that came here
 }
 
 int view_shows(void) { return drawn ? SHOWS_REMOTE : starting ? SHOWS_START : SHOWS_DESKTOP; }
@@ -680,21 +702,26 @@ void view(const struct settings *s)
                 painted = ms();
             }
         }
+        // A slow processor needs a second or more to draw the desktop. Then the others get as much time as that took, or a picture that comes in
+        // many pieces would wait for one drawing after the other
+        uint64_t start = ms();
         if (!drawn && (starting || (there && desk_busy(&desk))) && after(moving)) {
             move();
-            moving = ms() + 50;
+            moving = ms() + (ms() - start > 50 ? ms() - start : 50);
             quiet = 0;
         }
+        start = ms();
         if (after(second)) {
             every_second();
             second += (ms() - second) / 1000 * 1000 + 1000;
+            if (second < 2 * ms() - start) second = 2 * ms() - start;
             quiet = 0;
         }
         let_others();
         if (quiet < 4 || !CScheduler::Get()->EnumerateTasks(rests, NULL)) continue;    // a packet goes through several hands
-        uint64_t start = CTimer::GetClockTicks64();
+        uint64_t rest = CTimer::GetClockTicks64();
         net_sleep();
-        rested += CTimer::GetClockTicks64() - start;
+        rested += CTimer::GetClockTicks64() - rest;
         quiet = 0;
     }
 }

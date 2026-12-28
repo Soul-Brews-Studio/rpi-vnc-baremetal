@@ -167,14 +167,16 @@ static NetClientInfo info = {
 /* ---- */
 
 static QEMUTimer *timer;
-static unsigned ticks;
+static unsigned ticks, pi_ms;
 
 EMSCRIPTEN_KEEPALIVE unsigned page_ticks(void) { return qatomic_read(&ticks); }   /* does QEMU still run? When it ends by itself, nothing else tells the page */
+EMSCRIPTEN_KEEPALIVE unsigned page_clock(void) { return qatomic_read(&pi_ms); }   /* the Pi's clock, in ms: with -icount it goes slower than the visitor's */
 
 static void tick(void *opaque)
 {
     Frame *f;
     qatomic_set(&ticks, ticks + 1);
+    qatomic_set(&pi_ms, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL));
     take_events();
     while (plug && (f = frame_next(&to_pi)) && qemu_can_send_packet(plug)) {
         qemu_send_packet(plug, f->data, MIN(f->len, sizeof f->data));

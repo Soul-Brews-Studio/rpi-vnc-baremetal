@@ -19,13 +19,14 @@ async function open(at = url, { touch, before, change } = {}) {
   await new Promise(r => { line.onopen = r; });
   let id = 0, session;
   const seen = new Set();
+  let hurt = false;                                            // crash() has overwritten the emulator's memory: what the emulator itself says then is no news
   const send = (method, params = {}, sessionId = session) => new Promise(r => { waiting.set(++id, r); line.send(JSON.stringify({ id, method, params, sessionId })); });
   line.onmessage = async e => {
     const m = JSON.parse(e.data);
     if (m.id) return waiting.get(m.id)(m.result ?? m.error);
     if (m.method === 'Runtime.exceptionThrown') {              // a mistake in the program of the page, said once
-      const said = (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).split('\n')[0];
-      if (/^(Reference|Type|Syntax)Error/.test(said) && !seen.has(said)) { seen.add(said); check(false, 'no mistake in the program of the page', said); }
+      const [said, at = ''] = (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).split('\n');
+      if (/^(Reference|Type|Syntax)Error/.test(said) && !seen.has(said) && !(hurt && at.includes('/qemu-system-aarch64.js'))) { seen.add(said); check(false, 'no mistake in the program of the page', said); }
     }
     if (m.method === 'Network.requestWillBeSent' && !m.params.request.url.startsWith(new URL(url).origin) && !/^(data|blob):/.test(m.params.request.url)) check(false, 'no request to another host', m.params.request.url);
     if (m.method === 'Fetch.requestPaused') {                  // the page's program, with one thing changed
@@ -45,6 +46,7 @@ async function open(at = url, { touch, before, change } = {}) {
   }
   const p = {
     send, target,
+    hurt: () => { hurt = true; return p.ask('pi.HEAPU8.fill(255, 1 << 20, 64 << 20)'); },
     ask: async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true })).result?.value,
     state: () => p.ask('state.textContent'),
     button: () => p.ask('power.textContent + (power.disabled ? " (off)" : "")'),
@@ -76,8 +78,11 @@ async function open(at = url, { touch, before, change } = {}) {
       await sleep(5000);
       check(!await p.ask('measured.desktop'), 'its own desktop stays', await p.state());
       check(await p.until('state.textContent.includes("Show it")', 10), 'the page says how to open the remote screen', await p.state());
-      await p.click(284 / 1280, 294 / 720);
+      await p.ask('{ const d = cable.demo.desktop, real = d.pointer; window.clicks = 0; d.pointer = (buttons, x, y) => { clicks += !!buttons; real.call(d, buttons, x, y); }; }');
+      for (const _ of [1, 2]) await p.click(284 / 1280, 294 / 720);        // as many people do it
       check(await p.until('measured.desktop', 60), '"Show it" opens the remote screen');
+      await sleep(600);                                        // for the first half second nothing counts there
+      check(await p.ask('clicks') === 0, 'a second click on it is not one on the demo computer', `${await p.ask('clicks')} came`);
     },
     close: () => chrome.kill(),
   };
@@ -116,7 +121,7 @@ const tests = {
     await p.ask('power.click()');
     await p.until('measured.picture', 90);
     await sleep(4000);
-    await p.ask('pi.HEAPU8.fill(255, 1 << 20, 64 << 20)');
+    await p.hurt();
     check(await p.until('state.textContent.includes("stopped")', 40), 'the page notices a crash', await p.state());
     await sleep(3000);
     check((await p.state()).includes('stopped'), 'and goes on saying so', await p.button());

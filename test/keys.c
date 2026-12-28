@@ -91,7 +91,8 @@ static void change(struct typing *t, int n, uint8_t usage, bool down)          /
 }
 
 // "A" goes down, "-A" comes up, "-A,B" does both in one report, "same" is the last report once more, "2:A" is on the second
-// keyboard, "2:gone" unplugs it, and "@400" is what is sent again when 400 ms have passed
+// keyboard, "2:gone" unplugs it, and "@400" is what is sent again when 400 ms have passed. "change500": the monitor shows something else,
+// and what goes down in the next 500 ms does not count
 static void one(struct typing *t, char *word)
 {
     int n = word[1] == ':' ? word[0] - '1' : 0;
@@ -100,9 +101,13 @@ static void one(struct typing *t, char *word)
         size_t before = strlen(t->out), after;
         say(t, word);
         after = strlen(t->out);
-        t->ms = atoi(word + 1);
+        t->ms = strtoul(word + 1, NULL, 10);
         keys_repeat(&t->k, t->start + t->ms);
         if (strlen(t->out) == after) t->out[before] = 0;       // nothing
+    } else if (!strncmp(word, "change", 6)) {
+        keys_let_go(&t->k);
+        say(t, "|");
+        keys_go_on(&t->k, t->start + t->ms, atoi(word + 6));
     } else if (!strcmp(word, "gone")) {
         keys_unplugged(&t->k, n);
         t->modifiers[n] = 0;
@@ -246,6 +251,24 @@ static void repeating(void)
     types("us", "Ctrl Alt S @400 @800", "+Control_L +Alt_L stats");
 }
 
+static void changes(void)
+{
+    static const uint32_t starts[] = { 0, 0x7ffffe00, 0xfffffe00, 0xffffffff };
+    for (size_t i = 0; i < LENGTH(starts); i++) {
+        at(starts[i], "us", "change500 A -A @499 B -B @500 C", "| +c");
+        at(starts[i], "us", "change500 A @1000 @2000 -A A", "| +a");           // a finger that was too early: nothing until it has been up
+        at(starts[i], "us", "change500 @500 @2500000000 A", "| +a");           // four weeks without a key
+    }
+    types("us", "A change500 @600 @1100 -A A", "+a -a | +a");
+    types("us", "change0 A", "| +a");
+    types("us", "Ctrl change500 @500 C", "+Control_L -Control_L | +Control_L +c");                    // held since before
+    types("us", "change500 Ctrl @500 C -C -Ctrl", "| +Control_L +c -c -Control_L");
+    types("us", "change500 Shift A -A -Shift", "| +Shift_L -Shift_L");
+    types("us", "change500 Caps -Caps @500 A", "| +Caps_Lock -Caps_Lock +A");
+    types("us", "change500 Ctrl Alt S -S D", "| +Control_L +Alt_L stats -Control_L -Alt_L desk");      // these are for the Pi
+    types("us,th", "Alt Shift change0 -Shift -Alt A", "+Alt_L -Alt_L | +Shift_L +Meta_L -Shift_L -Meta_L +Thai_fofan");
+}
+
 static void names(void)
 {
     static const char *const good[] = { "us", "US", "Th", "us,th", " us , th ", "US,Th", "de(nodeadkeys)", "CH(FR)", "th,th",
@@ -276,6 +299,7 @@ int main(void)
     special();
     reports();
     repeating();
+    changes();
     names();
     return failed > 0;
 }

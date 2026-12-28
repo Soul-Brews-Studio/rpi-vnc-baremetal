@@ -109,6 +109,11 @@ It has windows, a dock and a menu for the mouse, and the first icon tells about 
 and Esc work, too. Nothing that you do there reaches the other computer. With `desktop = yes` the desktop stays after the start until you
 ask for the remote screen.
 
+A click on a server in the list connects. That computer may ask for the `user` and `password` from `vnc.txt`, and gets them, so click only on
+one that you trust with them. The Pi then stays with its address, also when another computer says that it has the same name. Right after the
+change between desktop and remote screen, clicks and keys do nothing for half a second, or for a whole one when the connection broke: a
+double-click on "Show it" does not click on the other computer, too.
+
 ## Not encrypted
 
 What you see and type goes over the network in the clear. Use it in a network that you trust, or with one cable straight to the other
@@ -142,7 +147,7 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [patches/pi3/](patches/pi3), [tools/qemu/](tools/qemu) | the same for the Pi 3 A+, and the emulated Wi-Fi chip with its access point |
 
 `src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
-new emulated Pis, 280 cases for the two boards in about 15 minutes (`just prove pi3a`: only the Pi 3 A+). `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).
+new emulated Pis, 297 cases for the two boards in about 12 minutes (`just prove pi3a`: only the Pi 3 A+). `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).
 
 Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki):
 [how a Pi 4 starts](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/How-a-Pi-4-starts),

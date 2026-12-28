@@ -13,6 +13,7 @@ static struct keys k, before;
 static uint8_t last[KEYBOARDS][7];                             // reports
 static uint32_t down[MOST];                                    // keysyms; one can be there more than once: many keys type "1"
 static uint32_t now, pressed;                                  // in ms: the clock, and when the last key went down
+static uint32_t paused;                                        // ... and when the monitor changed the last time
 static int calls;
 static bool repeating, again;                                  // again: that key has been repeated already
 
@@ -27,8 +28,14 @@ static uint32_t *find(uint32_t keysym)
     return NULL;
 }
 
+static bool counts_always(uint32_t keysym)                     // Shift, Ctrl, Alt, the locks and their relatives
+{
+    return (keysym >= 0xffe1 && keysym <= 0xffec) || keysym == 0xfe03 || keysym == 0xff7f || keysym == 0xff14 || keysym == 0xff30;
+}
+
 static void on_key(void *ctx, uint32_t keysym, bool goes_down)
 {
+    must(!goes_down || !k.early || counts_always(keysym));
     uint32_t *place = find(goes_down && !repeating ? 0 : keysym);
     must(ctx == &k && keysym && place && keysym >> 8 != 0x1008fe);                                     // no command for an X server
     if (repeating) must(goes_down && (again || now - pressed >= 400));
@@ -83,9 +90,20 @@ static void unplug(int keyboard)
 static void repeat(void)
 {
     calls = 0, repeating = true;
+    const bool early = k.early;
     keys_repeat(&k, now);
+    must(!early || k.early || now - paused >= 500);            // the pause does not end too early
     repeating = false;
     must(calls <= 1);
+}
+
+static void change(void)                                       // the monitor shows something else
+{
+    keys_let_go(&k);
+    for (int i = 0; i < MOST; i++) must(!down[i]);
+    keys_go_on(&k, now, 500);
+    must(k.early && !k.held);
+    paused = now;
 }
 
 static bool start(const uint8_t *data)
@@ -116,6 +134,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         now += steps[what >> 4];
         if (what & 8 && end - data >= 7) report(keyboard, data), data += 7;
         else if (what & 4) unplug(keyboard);
+        else if (keyboard == 3) change();
         else repeat();
     }
     for (int i = 0; i < KEYBOARDS; i++) unplug(i);
