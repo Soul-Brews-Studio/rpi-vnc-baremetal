@@ -5,10 +5,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef WIFI                                                    // for a Pi without a network port
+#ifdef RASPBERRY_PI_OS                                         // one program for the cable and the Wi-Fi, and with its own words for them
+#define NET .wireless = step & 1, .online = step, .network = { longest[0], longest[1], trouble == STUCK ? "" : "vnc.txt" }
+#elif defined WIFI                                             // for a Pi without a network port
 #define NET .wifi = step ? WIFI_JOINED : trouble == STUCK ? WIFI_NO_FILES : WIFI_REFUSED, .network = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"
 #else
 #define NET .port = step || trouble != STUCK, .cable = step
+#endif
+
+#ifdef RASPBERRY_PI_OS
+#define AT(a, b, c, d) #a "." #b "." #c "." #d
+#else
+#define AT(a, b, c, d) { a, b, c, d }
 #endif
 
 static int failed;
@@ -45,7 +53,7 @@ int main(void)
     static char longest[2][200];
     memset(longest[0], 'M', 159);
     for (int i = 0; i < 199; i++) longest[1][i] = i % 9 == 8 ? ' ' : 'W';
-    static const struct found servers[] = { { "Demo", { 192, 0, 2, 20 }, 5900 }, { "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM", { 198, 51, 100, 254 }, 65535 } };
+    static const struct found servers[] = { { "Demo", AT(192, 0, 2, 20), 5900 }, { "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM", AT(198, 51, 100, 254), 65535 } };
     int seen = 0;
     for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
         const int w = sizes[i][0], h = sizes[i][1];
@@ -83,12 +91,16 @@ int main(void)
                 seen++;
             }
         }
-        struct load l = { 100, 4294967295, 4294967295, 0, 4294967295 };
+        struct load l = { .cpu = 100, .celsius = 4294967295, .used = 4294967295, .memory = 0, .rate = 4294967295 };
         const struct rect r = desk_panel_place(&c);
         check("the panel is on the canvas", w < 100 || h < 100 || inside(&c, r), w, h);
         memcpy(before.px, c.px, n);
         desk_panel(&c, &l);
         check("the panel stays in its place", !different(&c, &before, &r, 1), w, h);
+#ifdef RASPBERRY_PI_OS
+        for (l.gpu = -1; l.gpu < 200; l.gpu += 67) desk_panel(&c, &l);
+        check("also with the line of the 3D engine", !different(&c, &before, &r, 1), w, h);
+#endif
         free(still.px), free(behind.px), free(c.px), free(before.px);
     }
     if (!failed) printf("ok %d desktops, on monitors from 1x1 to 3840x2160\n", seen);

@@ -69,24 +69,27 @@ int desk_words(struct canvas *c, int x, int y, int room, int size, int high, int
     return y;
 }
 
-#ifdef WIFI
-// Where the other program has a plug: four bars, how loud a network is
-static void sign(struct canvas *c, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
+#ifdef RASPBERRY_PI_OS
+static bool wireless(const struct desk *d) { return d->wireless; }
+static bool online(const struct desk *d) { return d->online; }
+#elif defined WIFI
+static bool wireless(const struct desk *d) { (void)d; return true; }
+static bool online(const struct desk *d) { return *d->network && d->wifi == WIFI_JOINED; }
+#else
+static bool wireless(const struct desk *d) { (void)d; return false; }
+static bool online(const struct desk *d) { return d->port && d->cable; }
+#endif
+
+// With Wi-Fi, four bars take the place of the plug: how loud a network is
+static void sign(struct canvas *c, const struct desk *d, enum icon icon, int x, int y, int size, uint32_t color, int alpha)
 {
-    if (icon != ICON_PLUG) return paint_icon(c, icon, x, y, size, color, alpha);
+    if (icon != ICON_PLUG || !wireless(d)) return paint_icon(c, icon, x, y, size, color, alpha);
     const int w = size * 3 / 16 < 1 ? 1 : size * 3 / 16, step = (size - w) / 3;
     for (int i = 0; i < 4; i++) {
         const int h = size * (i + 1) * 7 / 32 < 1 ? 1 : size * (i + 1) * 7 / 32;
         paint_box(c, (struct rect){ x + i * step, y + size - h - size / 16, w, h }, w / 2, color, color, alpha);
     }
 }
-#define NETWORK "Wi-Fi"
-static bool online(const struct desk *d) { return *d->network && d->wifi == WIFI_JOINED; }
-#else
-#define sign paint_icon
-#define NETWORK "Cable"
-static bool online(const struct desk *d) { return d->port && d->cable; }
-#endif
 
 static void one_line(struct canvas *c, int x, int y, int room, int size, bool bold, uint32_t color, const char *t)              // cut when it is long
 {
@@ -118,7 +121,7 @@ static void bar(struct canvas *c, const struct desk *d, const struct shell *sh)
     right -= S(22) + paint_width(address, strlen(address), size, false);
     if (right - S(24) < x + S(10)) return;
     paint_text(c, right, y, size, false, INK, address);
-    sign(c, ICON_PLUG, right - S(22), S(7), S(16), INK, 256);
+    sign(c, d, ICON_PLUG, right - S(22), S(7), S(16), INK, 256);
 }
 
 static void menu(struct canvas *c, const struct desk *d, const struct shell *sh)
@@ -142,7 +145,11 @@ static void menu(struct canvas *c, const struct desk *d, const struct shell *sh)
 
 // ---- windows
 
-static const char *const names[WINDOWS] = { NETWORK, "Address", "Remote screen", "Picture", "About Cat Lab OS" };
+static const char *name(const struct desk *d, int window)
+{
+    static const char *const names[WINDOWS] = { "Cable", "Address", "Remote screen", "Picture", "About Cat Lab OS" };
+    return window == WINDOW_NETWORK && wireless(d) ? "Wi-Fi" : names[window];
+}
 
 __attribute__((format(printf, 2, 3)))
 static void add(struct page *p, const char *fmt, ...)
@@ -158,7 +165,6 @@ static void add(struct page *p, const char *fmt, ...)
 }
 
 #ifdef WIFI
-#define NO_ADDRESS "It comes from the Wi-Fi network, and this Pi is not in it"
 static const char *const hints[WIFI_JOINED + 1] = {            // short: this window has its place beside the dock
     [WIFI_NO_FILES] = "Write the image to the SD card again",
     [WIFI_NO_CHIP] = "If it stays so, take the power away for some seconds",
@@ -166,8 +172,6 @@ static const char *const hints[WIFI_JOINED + 1] = {            // short: this wi
     [WIFI_NOT_WPA2] = "This version joins only networks with a WPA2 password",
     [WIFI_REFUSED] = "The usual reason is a wrong password in vnc.txt",
 };
-#else
-#define NO_ADDRESS "Without a cable, no network can give one"
 #endif
 
 void desk_page(struct page *p, const struct desk *d, const struct shell *sh, int n)
@@ -175,7 +179,11 @@ void desk_page(struct page *p, const struct desk *d, const struct shell *sh, int
     memset(p, 0, sizeof *p);
     switch (n) {
     case WINDOW_NETWORK:
-#ifdef WIFI
+#ifdef RASPBERRY_PI_OS
+        p->title = d->network[0];
+        for (int i = 1; i < 3; i++) if (*d->network[i]) add(p, "%s", d->network[i]);
+        if (!online(d)) break;
+#elif defined WIFI
         p->title = wifi_title(d->network, d->wifi);
         if (!*d->network && d->mistake) {
             p->title = "The Wi-Fi is off";
@@ -197,7 +205,8 @@ void desk_page(struct page *p, const struct desk *d, const struct shell *sh, int
         p->title = *d->address ? d->address : "No address yet";
         if (d->fixed) add(p, "A fixed address, from vnc.txt");
         else if (*d->address) add(p, "This Pi got it from the network (DHCP)");
-        else add(p, online(d) ? "The network has not given this Pi an address yet" : NO_ADDRESS);
+        else if (online(d)) add(p, "The network has not given this Pi an address yet");
+        else add(p, wireless(d) ? "It comes from the Wi-Fi network, and this Pi is not in it" : "Without a cable, no network can give one");
         break;
     case WINDOW_PICTURE:
         p->title = !d->connected ? "No picture yet" : d->name && *d->name ? d->name : "Remote computer";
@@ -273,7 +282,11 @@ static void servers(struct canvas *c, const struct desk *d, const struct shell *
         const uint32_t back = down ? 0x195db8 : over ? BLUE : 0xf1f1f4;
         paint_box(c, r, S(8), back, back, 256);
         paint_icon(c, i == d->current ? ICON_CHECK : ICON_SCREEN, r.x + S(10), r.y + S(8), S(16), over ? 0xffffff : i == d->current ? 0x1f7a35 : SOFT, 256);
+#ifdef RASPBERRY_PI_OS
+        text(t, sizeof t, strchr(f->host, ':') ? "[%s]:%d" : "%s:%d", f->host, f->port);           // the first one: IPv6
+#else
         text(t, sizeof t, "%d.%d.%d.%d:%d", f->address[0], f->address[1], f->address[2], f->address[3], f->port);
+#endif
         const int n = paint_width(t, strlen(t), S(14), false), y = r.y + S(21);
         paint_text(c, r.x + r.w - S(12) - n, y, S(14), false, over ? 0xffffff : DIM, t);
         one_line(c, r.x + S(36), y, r.w - S(36) - S(24) - n, S(15), true, over ? 0xffffff : INK, f->name);
@@ -297,7 +310,7 @@ static void window(struct canvas *c, const struct desk *d, const struct shell *s
     }
     paint_box(c, (struct rect){ r.x, r.y + S(TITLE), r.w, S(1) < 1 ? 1 : S(1) }, 0, 0xd8d8dc, 0xd8d8dc, 200);
     lights(c, r, sh, n, front);
-    middle(c, r.x, r.w, r.y + S(24), S(14), true, front ? SOFT : DIM, names[n]);
+    middle(c, r.x, r.w, r.y + S(24), S(14), true, front ? SOFT : DIM, name(d, n));
 
     struct page p;
     desk_page(&p, d, sh, n);
@@ -325,7 +338,7 @@ static void window(struct canvas *c, const struct desk *d, const struct shell *s
 // ---- the dock
 
 static const struct { enum icon icon; const char *name; uint32_t top, bottom; } tiles[DOCK_ICONS] = {
-    { ICON_PLUG, NETWORK, 0xffb057, 0xf0761f }, { ICON_PIN, "Address", 0x6cc3ff, 0x2378e6 },
+    { ICON_PLUG, NULL, 0xffb057, 0xf0761f }, { ICON_PIN, "Address", 0x6cc3ff, 0x2378e6 },
     { ICON_FIND, "Server", 0xc79bff, 0x7d49dd }, { ICON_SCREEN, "Picture", 0x62dd8c, 0x1da75a },
 };
 
@@ -340,9 +353,9 @@ static void tile(struct canvas *c, const struct desk *d, const struct shell *sh,
     if (spot_same(at, sh->focus)) paint_box(c, (struct rect){ b.x - S(4), b.y - S(4), b.w + 2 * S(4), b.h + 2 * S(4) }, S(17), BLUE, BLUE, 256);
     paint_shadow(c, (struct rect){ b.x, b.y + S(3), b.w, b.h }, S(14), S(8), lit ? 70 : 30);
     paint_box(c, b, S(14), lit ? tiles[i].top : 0xe4e4e8, lit ? tiles[i].bottom : 0xc6c6cd, 256);
-    sign(c, tiles[i].icon, b.x + S(12), b.y + S(12), b.w - 2 * S(12), 0xffffff, lit ? 256 : 210);
+    sign(c, d, tiles[i].icon, b.x + S(12), b.y + S(12), b.w - 2 * S(12), 0xffffff, lit ? 256 : 210);
     if (down) paint_box(c, b, S(14), 0, 0, 70);
-    middle(c, p.x - S(9), p.w + 2 * S(9), r.y + S(85), S(12), true, lit ? INK : SOFT, tiles[i].name);
+    middle(c, p.x - S(9), p.w + 2 * S(9), r.y + S(85), S(12), true, lit ? INK : SOFT, tiles[i].name ? tiles[i].name : name(d, i));
     const int dot = S(5) < 3 ? 3 : S(5);
     if (sh->windows[i].open) paint_box(c, (struct rect){ p.x + (p.w - dot) / 2, r.y + S(90), dot, dot }, dot / 2, INK, INK, 256);
     if (!done && !bad) return;
@@ -440,11 +453,29 @@ void desk_move(struct canvas *c, const struct canvas *still, const struct desk *
 
 // ---- the panel over the remote picture
 
+#ifdef RASPBERRY_PI_OS                                         // its Linux says how busy the 3D engine is, too
+enum { LOADS = 4 };
+#else
+enum { LOADS = 3 };
+#endif
+
 struct rect desk_panel_place(const struct canvas *c)
 {
     const struct size s = size_of(c->w, c->h);
-    const int w = S(268), h = S(132);
+    const int w = S(268), h = S(39 + LOADS * 31);
     return (struct rect){ c->w - w - S(16) < 0 ? 0 : c->w - w - S(16), S(40), w < c->w ? w : c->w, h < c->h ? h : c->h };
+}
+
+static void load(struct canvas *c, int i, const char *name, uint32_t color, unsigned part, const char *says)          // part: of 100
+{
+    const struct size s = size_of(c->w, c->h);
+    const struct rect r = desk_panel_place(c);
+    const int y = r.y + S(48) + i * S(31), x = r.x + S(14), w = r.w - 2 * S(14), h = S(5) < 2 ? 2 : S(5);
+    const int n = w * (int)(part > 100 ? 100 : part) / 100;
+    paint_text(c, x, y, S(13), true, 0xf5f5f7, name);
+    paint_text(c, x + w - paint_width(says, strlen(says), S(13), false), y, S(13), false, 0xdcdce2, says);
+    paint_box(c, (struct rect){ x, y + S(7), w, h }, h / 2, 0x55555c, 0x55555c, 256);
+    if (n > 0) paint_box(c, (struct rect){ x, y + S(7), n < h ? h : n, h }, h / 2, color, color, 256);
 }
 
 void desk_panel(struct canvas *c, const struct load *l)
@@ -452,22 +483,20 @@ void desk_panel(struct canvas *c, const struct load *l)
     const struct size s = size_of(c->w, c->h);
     const struct rect r = desk_panel_place(c);
     const int all = l->memory ? l->memory : 1;
-    char right[3][24];
-    const int part[3] = { l->cpu, (int)((int64_t)l->used * 100 / all), l->rate / 1000 > 100 ? 100 : l->rate / 1000 };      // the cable: 100 MB/s
-    static const char *const names[] = { "CPU", "RAM", "NET" };
-    static const uint32_t colors[] = { 0xffa23e, 0x5cb8ff, 0x5fdc8a };
-    text(right[0], sizeof *right, "%u%%  %u \xc2\xb0""C", l->cpu, l->celsius);
-    text(right[1], sizeof *right, "%u / %u MB", l->used, l->memory);
-    text(right[2], sizeof *right, "%u.%02u MB/s", l->rate / 1000, l->rate / 10 % 100);
+    int i = 0;
+    char says[24];
     paint_glass(c, r, S(16), S(16), 0x1c1c20, 200);
     paint_badge(c, r.x + S(14), r.y + S(8), S(20));
     paint_text(c, r.x + S(38), r.y + S(23), S(13), true, 0xf5f5f7, "Cat Lab OS");
-    for (int i = 0; i < 3; i++) {
-        const int y = r.y + S(48) + i * S(31), x = r.x + S(14), w = r.w - 2 * S(14), h = S(5) < 2 ? 2 : S(5);
-        paint_text(c, x, y, S(13), true, 0xf5f5f7, names[i]);
-        paint_text(c, x + w - paint_width(right[i], strlen(right[i]), S(13), false), y, S(13), false, 0xdcdce2, right[i]);
-        paint_box(c, (struct rect){ x, y + S(7), w, h }, h / 2, 0x55555c, 0x55555c, 256);
-        const int n = w * (part[i] > 100 ? 100 : part[i]) / 100;
-        if (n > 0) paint_box(c, (struct rect){ x, y + S(7), n < h ? h : n, h }, h / 2, colors[i], colors[i], 256);
-    }
+    text(says, sizeof says, l->celsius ? "%u%%  %u \xc2\xb0""C" : "%u%%", l->cpu, l->celsius);
+    load(c, i++, "CPU", 0xffa23e, l->cpu, says);
+#ifdef RASPBERRY_PI_OS
+    if (l->gpu < 0) text(says, sizeof says, "not reported");
+    else text(says, sizeof says, "%d%%", l->gpu);
+    load(c, i++, "GPU", 0xb79bff, l->gpu < 0 ? 0 : l->gpu, says);
+#endif
+    text(says, sizeof says, "%u / %u MB", l->used, l->memory);
+    load(c, i++, "RAM", 0x5cb8ff, (int64_t)l->used * 100 / all, says);
+    text(says, sizeof says, "%u.%02u MB/s", l->rate / 1000, l->rate / 10 % 100);
+    load(c, i++, "NET", 0x5fdc8a, l->rate / 1000, says);       // the cable: 100 MB/s
 }
