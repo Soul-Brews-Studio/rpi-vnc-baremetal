@@ -222,16 +222,35 @@ const tests = {
 
   async run() {
     const p = await open();
-    // keeps all that the page says once it has a picture, and looks at the canvas itself in the moment when the page says that there is one
-    await p.ask(`window.said = new Set();
-    new MutationObserver(() => measured.picture && said.add(state.textContent.replace(/\\d+ of/, 'n of'))).observe(state, { childList: true });
+    // Keeps all that the page says once it has a picture, and looks at the canvas itself in the moment when the page says that there is one.
+    // The first remote picture takes less than a second, and the page looks at it once a second: here the cable is a slow one until then, 200 kB a second
+    await p.ask(`window.said = new Set(); window.parts = new Set();
+    new MutationObserver(() => {
+      if (!measured.picture) return;
+      said.add(state.textContent.replace(/\\d+ of/, 'n of'));
+      const part = state.textContent.match(/demo computer: (\\d+) of/);
+      if (part) parts.add(+part[1]);
+    }).observe(state, { childList: true });
+    const plug = setInterval(() => {
+      if (!window.cable) return;
+      clearInterval(plug);
+      const real = pi._page_frame_to_pi;
+      let start, sent = 0;
+      pi._page_frame_to_pi = () => {
+        if (measured.ready || cable.waiting < 1e5) return real();
+        start ??= performance.now();
+        const at = sent < (performance.now() - start) * 200 ? real() : 0;
+        if (at) sent += 1514;
+        return at;
+      };
+    }, 5);
     window.black = null; setInterval(() => {
       if (black !== null || !measured.picture) return;
       const c = document.createElement('canvas'); c.width = 64; c.height = 36;
       const x = c.getContext('2d'); x.drawImage(document.getElementById('screen'), 0, 0, 64, 36);
       black = !x.getImageData(0, 0, 64, 36).data.some((v, i) => i % 4 < 3 && v > 64);
     }, 5); power.click()`);
-    // on a quick computer the first remote picture comes while this test still moves the mouse: so it looks at the same time
+    // the first remote picture may come while this test still moves the mouse: so it looks at the same time
     const progress = p.until('measured.ready || /: [1-9]\\d* of/.test(state.textContent) && measured.picture', 500).then(() => p.shot('run-progress'));
     await sleep(2500);
     await p.shot('run-starting');
@@ -242,8 +261,8 @@ const tests = {
     await p.shot('run-first');
     await p.until('measured.ready', 400);
     await progress;
-    const said = await p.ask('[...said].join(" / ")');
-    check(said.includes('demo computer: n of'), 'it tells how much of the first remote picture has come', said);
+    const parts = await p.ask('[...parts]');
+    check(parts.length > 1, 'it tells how much of the first remote picture has come', `${parts.join(', ')} kB; ${await p.ask('[...said].join(" / ")')}`);
     await p.show();
     check(await p.ask('measured.desktop'), 'the desktop of the demo computer', `${await p.ask('measured.desktop')} ms after the click`);
     await sleep(5000);

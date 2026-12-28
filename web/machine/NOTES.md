@@ -48,6 +48,8 @@ the page without `bell.patch` and the page with it, always both at the same mome
 - **Upstream 11.2.0 and not ktock/qemu-wasm:** that fork is QEMU 8.2.0; the network port (GENET) and PCI Express of the Pi 4 came in 11.2.
   11.2.0 builds with Emscripten by itself, but only with the interpreter (TCI). `MODE=tci` builds that; it was never measured here.
 - **wasm64 code with 32-bit addresses** (`-sMEMORY64=2`): 1344 MB are enough, and browsers check such addresses for free.
+- **The same sources make the same emulator**, byte by byte. By itself QEMU does not: its `decodetree.py` writes C code in the order of
+  Python's sets, which is another one in each run, and 22 of the 18,286 functions came out different. `in-box.sh` gives Python a fixed seed.
 - **The picture** is read out of the Pi's own frame buffer, on the browser's thread, 60 times a second. It can show half of a new picture; a monitor does, too.
 - **The clock of the Pi counts instructions** (`-icount shift=3`: 8 ns for each) while it is busy, and goes on by itself while it waits. With the
   clock of the computer, a load of 63 to 75 made the Pi so late that it gave up on everything ("it takes too long to log in"), and in 2 of 2 runs
