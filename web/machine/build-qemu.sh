@@ -58,7 +58,7 @@ licences() {
 
 page() {
   local kernel=${KERNEL:-$top/.work/out/kernel8-rpi4.img} card=${CARD:-$top/.work/out/rpi-vnc-baremetal.img}
-  cp "$here"/{index.html,SOURCE.txt} "$here"/machine.{js,css} "$here"/{cable,ticker}.js "$top"/web/viewer/demo.js "$top"/web/viewer/{cat,icon}.png "$out/"
+  cp "$here"/{index.html,SOURCE.txt} "$here"/machine.{js,css} "$here"/{cable,come,ticker}.js "$top"/web/viewer/demo.js "$top"/web/viewer/{cat,icon}.png "$out/"
   cp "$work/out-${MODE:-jit}"/qemu-system-aarch64.* "$out/"
   cp "$kernel" "$out/kernel8-rpi4.img"
   docker run --rm --user "$(id -u):$(id -g)" -v "$card:/card.img:ro" -v "$out:/out" "$(cat "$(dirname "$kernel")/../tools-tag")" \
@@ -68,7 +68,7 @@ page() {
   sed -i 's/^desktop = no\(\r\?\)$/desktop = yes\1/' "$out/vnc.txt"
   grep -q '^desktop = yes' "$out/vnc.txt"
   docker run --rm -v "$work/build:/build:ro" "$box" bash -c "$(declare -f licences); licences ${MODE:-jit}" > "$out/LICENCES-emulator.txt"
-  (cd "$out" && sha256sum kernel8-rpi4.img bcm2711-rpi-4-b.dtb qemu-system-aarch64.wasm qemu-system-aarch64.js)
+  (cd "$out" && sha256sum kernel8-rpi4.img bcm2711-rpi-4-b.dtb qemu-system-aarch64.wasm qemu-system-aarch64.js && gzip -9nf kernel8-rpi4.img bcm2711-rpi-4-b.dtb qemu-system-aarch64.wasm)
 }
 
 case "${1:-all}" in

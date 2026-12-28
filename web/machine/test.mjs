@@ -1,5 +1,6 @@
 // Checks the page in a headless Chrome, and says what it saw (node 20 needs --experimental-websocket):
 // node test.mjs FOLDER URL [size crash error memory desk touch time run]
+// node test.mjs FOLDER URL broken          with "serve.py ... broken" at that address, started for this one test: it counts
 // Pictures go to FOLDER. "run" takes some minutes: it types faster than the Pi reads, and leaves the page in the background for a while.
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ async function open(at = url, { touch, before, change } = {}) {
   const line = new WebSocket(address), waiting = new Map();
   await new Promise(r => { line.onopen = r; });
   let id = 0, session;
-  const seen = new Set();
+  const seen = new Set(), asked = [];
   let hurt = false;                                            // crash() has overwritten the emulator's memory: what the emulator itself says then is no news
   const send = (method, params = {}, sessionId = session) => new Promise(r => { waiting.set(++id, r); line.send(JSON.stringify({ id, method, params, sessionId })); });
   line.onmessage = async e => {
@@ -28,6 +29,7 @@ async function open(at = url, { touch, before, change } = {}) {
       const [said, at = ''] = (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text).split('\n');
       if (/^(Reference|Type|Syntax)Error/.test(said) && !seen.has(said) && !(hurt && at.includes('/qemu-system-aarch64.js'))) { seen.add(said); check(false, 'no mistake in the program of the page', said); }
     }
+    if (m.method === 'Network.requestWillBeSent') asked.push(m.params.request.url);
     if (m.method === 'Network.requestWillBeSent' && !m.params.request.url.startsWith(new URL(url).origin) && !/^(data|blob):/.test(m.params.request.url)) check(false, 'no request to another host', m.params.request.url);
     if (m.method === 'Fetch.requestPaused') {                  // the page's program, with one thing changed
       const { requestId } = m.params, { body } = await send('Fetch.getResponseBody', { requestId });
@@ -45,7 +47,7 @@ async function open(at = url, { touch, before, change } = {}) {
     await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   }
   const p = {
-    send, target,
+    send, target, asked,
     hurt: () => { hurt = true; return p.ask('pi.HEAPU8.fill(255, 1 << 20, 64 << 20)'); },
     ask: async expression => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true })).result?.value,
     state: () => p.ask('state.textContent'),
@@ -139,6 +141,29 @@ const tests = {
     check(await p.until('state.textContent.includes("did not work")', 40), 'the page says that there is no memory', await p.state());
     check(await p.button() === 'Power on', 'and can be tried again', await p.button());
     p.close();
+  },
+
+  async broken() {                                             // downloads that break: what the server does is in serve.py
+    const p = await open();
+    await p.ask('power.click()');
+    check(await p.until('/: \\d+ MB$/.test(state.textContent)', 40), 'it says how much is there, when the server does not say how much will come', await p.state());
+    await p.shot('broken');
+    const there = await p.until('measured.loaded', 120);
+    const times = ['kernel8-rpi4.img.gz', 'qemu-system-aarch64.wasm.gz', 'vnc.txt'].map(f => p.asked.filter(u => u.endsWith(`/${f}`)).length);
+    check(there && times.join() === '4,2,2', 'a download that breaks off, gets no answer or falls silent goes on', `asked ${times.join(', ')} times; ${await p.state()}`);
+    check(await p.until('measured.picture', 90), 'and the Pi starts', `${await p.ask('measured.picture')} ms after the click`);
+    p.close();
+    const q = await open();                                    // another visitor
+    await q.ask('power.click()');
+    check(await q.until('state.textContent === "Loading the emulator and the kernel"', 2), 'the page says what it does before the server has answered', await q.state());
+    await q.until('/404/.test(state.textContent)', 20);
+    await sleep(5000);                                         // the emulator still comes in
+    check(await q.state() === 'This did not work: kernel8-rpi4.img.gz: 404', 'when a file is gone, the page says so, and that stays', await q.state());
+    check(await q.button() === 'Power on', 'and can be tried again', await q.button());
+    await q.shot('gone');
+    await q.ask('power.click()');                              // the file is there again
+    check(await q.until('measured.picture', 120), 'that works, when the file is there again', await q.state());
+    q.close();
   },
 
   async desk() {                                               // to the remote screen and back, on one connection
@@ -268,6 +293,6 @@ const tests = {
     p.close();
   },
 };
-for (const name of only.length ? only : Object.keys(tests)) { console.log(`-- ${name}`); await tests[name](); }
+for (const name of only.length ? only : Object.keys(tests).filter(t => t !== 'broken')) { console.log(`-- ${name}`); await tests[name](); }
 console.log(bad ? `${bad} WRONG` : 'all good');
 process.exit(bad ? 1 : 0);

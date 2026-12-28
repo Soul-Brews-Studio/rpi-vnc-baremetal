@@ -2,6 +2,7 @@
 // network cable. The functions _page_... are in page.c.
 import { Demo } from './demo.js';
 import { Cable } from './cable.js';
+import { come } from './come.js';
 
 const $ = id => document.getElementById(id);
 const screen = $('screen'), power = $('power'), state = $('state'), log = $('log'), bar = $('bar');
@@ -12,7 +13,7 @@ let ready = false;                                             // the Pi has the
 let over = false;                                              // the emulator has stopped, and does not come back
 let shown;                                                     // when the remote screen came, by the visitor's clock and by the Pi's
 
-const FILES = { 'kernel8-rpi4.img': 'the kernel', 'bcm2711-rpi-4-b.dtb': 'the device tree', 'vnc.txt': 'the settings', 'qemu-system-aarch64.wasm': 'the emulator' };
+const CARD = ['kernel8-rpi4.img', 'bcm2711-rpi-4-b.dtb', 'vnc.txt'], EMULATOR = 'qemu-system-aarch64.wasm';
 
 // As tools/power-on.sh does it, but for -icount: the clock of the Pi goes on by 8 ns with each instruction (and by itself while the Pi has nothing
 // to do). A busy computer makes the whole Pi slower, not the Pi late: otherwise it gave up on servers that had answered in time.
@@ -25,28 +26,32 @@ function command(w, h) {
     '-serial', 'file:/dev/stdout', '-monitor', 'none', '-display', 'none'];
 }
 
+// All files at the same time. All but the settings are packed, and unpacked while they come in
 async function load() {
-  const sizes = await Promise.all(Object.keys(FILES).map(async f => {
-    const r = await fetch(f, { method: 'HEAD' });
-    if (!r.ok) throw new Error(`${f}: ${r.status}`);
-    return Number(r.headers.get('Content-Length'));
-  }));
-  const all = sizes.reduce((a, b) => a + b), out = {};
-  let done = 0;
-  for (const [f, name] of Object.entries(FILES)) {
-    const r = await fetch(f), parts = [];
-    if (!r.ok) throw new Error(`${f}: ${r.status}`);
-    for (const reader = r.body.getReader();;) {
-      const { value, done: end } = await reader.read();
-      if (end) break;
-      parts.push(value);
-      done += value.length;
-      bar.value = done / all;
-      state.textContent = `Loading ${name}: ${(done / 1e6).toFixed(0)} of ${(all / 1e6).toFixed(0)} MB`;
-    }
-    out[f] = new Uint8Array(await new Blob(parts).arrayBuffer());
+  const names = [EMULATOR, ...CARD], packed = f => f !== 'vnc.txt';
+  let done = 0, trouble;
+  state.textContent = 'Loading the emulator and the kernel';
+  bar.value = 0;
+  try {
+    const answers = await Promise.all(names.map(f => come(packed(f) ? `${f}.gz` : f, e => { trouble ??= e; })));
+    const sizes = answers.map(r => Number(r.headers.get('Content-Length')));
+    const all = sizes.includes(0) ? 0 : sizes.reduce((n, size) => n + size);   // 0: nobody knows, a server need not say it
+    const count = () => new TransformStream({
+      transform(part, to) {
+        done += part.length;
+        to.enqueue(part);
+        if (trouble) return;                                   // another file did not come: the page says why, and that stays
+        if (all) bar.value = done / all; else bar.removeAttribute('value');
+        state.textContent = `Loading the emulator and the kernel: ${(done / 1e6).toFixed(0)}${all ? ` of ${(all / 1e6).toFixed(0)}` : ''} MB`;
+      },
+    });
+    return Object.fromEntries(await Promise.all(names.map(async (f, i) => {
+      const counted = answers[i].body.pipeThrough(count());
+      return [f, new Uint8Array(await new Response(packed(f) ? counted.pipeThrough(new DecompressionStream('gzip')) : counted).arrayBuffer())];
+    })));
+  } catch (e) {
+    throw trouble ??= e;
   }
-  return out;
 }
 
 function write(line, own) {
@@ -71,7 +76,7 @@ async function start() {
   $('off').textContent = 'The Pi is starting';
   const pi = await qemu({
     arguments: command(...size),
-    wasmBinary: files['qemu-system-aarch64.wasm'],
+    wasmBinary: files[EMULATOR],
     print: line => {
       time('serial');
       if (line.includes('PICTURE on the screen')) {
@@ -91,7 +96,7 @@ async function start() {
       if (line.startsWith('worker sent an error')) stopped();  // one of its threads has crashed
     },
     onAbort: stopped,
-    preRun: [m => { for (const f of Object.keys(FILES).slice(0, 3)) m.FS.writeFile('/' + f, files[f]); }],
+    preRun: [m => { for (const f of CARD) m.FS.writeFile('/' + f, files[f]); }],
   });
   time('emulator');
   window.pi = pi;
