@@ -621,8 +621,6 @@ void view_remote(void)
 static void every_second(void)
 {
     static int offline;
-    static CBcmWatchdog watchdog;
-    watchdog.Start(15);                                        // if this program ever hangs, the Pi starts again
     CCPUThrottle::Get()->SetOnTemperature();
     look();
     offline = network.cable && !strcmp(network.address, own) ? 0 : offline + 1;
@@ -678,8 +676,13 @@ void view(const struct settings *s)
     net_start(&conf);                                          // with a mistake in wifi_country the radio stays off
     usb_start(&keys);
     new Connection;
-    uint64_t second = ms(), moved = second, moving = second + 50, painted = 0;
+    CBcmWatchdog watchdog;
+    uint64_t second = ms(), moved = second, moving = second + 50, painted = 0, alive = 0;
     for (int quiet = 0;; quiet++) {
+        if (after(alive)) {                                    // if this program ever hangs, the Pi starts again. Not in every_second():
+            watchdog.Start(15);                                // a slow processor comes there late, and that is no reason
+            alive = ms() + 1000;
+        }
         if (usb_events(&keys, &mouse)) quiet = 0;
         keys_repeat(&keys, now());
         if (mouse.moved && after(moved + 8)) {                 // a good mouse tells 1000 moves each second; 125 look the same
