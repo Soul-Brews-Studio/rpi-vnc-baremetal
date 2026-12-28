@@ -289,7 +289,16 @@ if (!(size.length === 2 && w >= 640 && h >= 400 && w <= 1920 && h <= 1080 && w %
   power.disabled = true;
   state.textContent = 'The size in the address of this page must be like ?size=800x450: even numbers, from 640x400 to 1920x1080.';
 }
-if (!crossOriginIsolated) {
+async function threads() {                                      // a browser gives them only to a page with two headers from its server
+  if (crossOriginIsolated) return delete sessionStorage.headers;
   power.disabled = true;
-  state.textContent = 'This page needs two headers from its server (Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy): start it with serve.py.';
+  if (!navigator.serviceWorker || sessionStorage.headers) return false;
+  sessionStorage.headers = 'asked for';                        // once, not for ever
+  await navigator.serviceWorker.register('headers.js');        // its server does not send them: from the next load on, this adds them
+  await navigator.serviceWorker.ready;
+  location.reload();
+  return new Promise(() => {});
+}
+if (!await threads().catch(() => false)) {
+  state.textContent = 'The browser gives this page no threads. Open it over https, or with serve.py on the computer it lies on. If it is open that way already, its server has to send the headers Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy itself.';
 }

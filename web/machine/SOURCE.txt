@@ -21,5 +21,5 @@ kernel8-rpi4.img.gz, vnc.txt
 bcm2711-rpi-4-b.dtb.gz
   The description of the Raspberry Pi 4's hardware, from Linux, GPL 2: COPYING.linux
 
-index.html, machine.js, machine.css, cable.js, come.js, ticker.js, demo.js
+index.html, machine.js, machine.css, cable.js, come.js, headers.js, ticker.js, demo.js
   This project, GNU GPL version 3 or later: COPYING.txt
