@@ -147,7 +147,7 @@ If you need encryption, use rpi-vnc-boot with a server that offers TLS.
 | [patches/pi3/](patches/pi3), [tools/qemu/](tools/qemu) | the same for the Pi 3 A+, and the emulated Wi-Fi chip with its access point |
 
 `src/core` knows nothing about the Pi, so its tests and fuzzers run on any computer: `just test`. `just prove` tries the finished image on
-new emulated Pis, 280 cases for the two boards in about 15 minutes (`just prove pi3a`: only the Pi 3 A+). `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).
+new emulated Pis, 297 cases for the two boards in about 12 minutes (`just prove pi3a`: only the Pi 3 A+). `keymaps.c` and `shapes.c` are made by scripts in [tools/](tools/).
 
 Longer texts are in the [wiki](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki):
 [how a Pi 4 starts](https://github.com/Soul-Brews-Studio/rpi-vnc-baremetal/wiki/How-a-Pi-4-starts),
